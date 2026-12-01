@@ -6,45 +6,118 @@
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family:sans-serif; background:#121212; color:#fff; height:100dvh; display:flex; flex-direction:column; }
-  header { padding:16px; background:#1e1e1e; font-size:18px; font-weight:bold; color:#7cc4ff; }
+  header { padding:14px 16px; background:#1e1e1e; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-size:18px; color:#7cc4ff; }
+  header button { background:none; border:1px solid #7cc4ff; color:#7cc4ff; border-radius:12px; padding:6px 10px; }
   #messages { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
-  .bubble { max-width:75%; padding:10px 14px; border-radius:16px; background:#2a7fc4; align-self:flex-end; word-wrap:break-word; }
+  .msg { max-width:75%; padding:8px 12px; border-radius:16px; background:#2a2a2a; align-self:flex-start; word-wrap:break-word; }
+  .msg.me { background:#2a7fc4; align-self:flex-end; }
+  .name { font-size:12px; color:#7cc4ff; margin-bottom:2px; }
+  .msg.me .name { color:#d8efff; }
+  .del { font-size:11px; background:none; border:none; color:#d8efff; padding:4px 0 0; }
   #bar { display:flex; gap:8px; padding:10px; background:#1e1e1e; }
   #text { flex:1; padding:12px; border-radius:20px; border:none; background:#2a2a2a; color:#fff; font-size:16px; }
   #send { padding:0 18px; border:none; border-radius:20px; background:#7cc4ff; color:#000; font-weight:bold; font-size:16px; }
+  #setup { position:fixed; inset:0; background:#121212; display:none; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:24px; }
+  #setup input { width:100%; max-width:320px; padding:12px; border-radius:12px; border:none; background:#2a2a2a; color:#fff; font-size:16px; }
+  #setup button { padding:12px 24px; border:none; border-radius:12px; background:#7cc4ff; font-weight:bold; font-size:16px; }
 </style>
 </head>
 <body>
-<header>School Chat</header>
+<header><b>School Chat</b><button id="rename">Change name</button></header>
 <div id="messages"></div>
 <div id="bar">
   <input id="text" placeholder="Type a message">
   <button id="send">Send</button>
 </div>
-<script>
-  const box = document.getElementById("messages");
-  const input = document.getElementById("text");
-  let saved = JSON.parse(localStorage.getItem("msgs") || "[]");
+<div id="setup">
+  <h2>Choose your name</h2>
+  <input id="nameInput" maxlength="20" placeholder="Your name">
+  <button id="saveName">Save</button>
+</div>
 
-  function show(msg) {
-    const d = document.createElement("div");
-    d.className = "bubble";
-    d.textContent = msg;
-    box.appendChild(d);
-    box.scrollTop = box.scrollHeight;
-  }
-  saved.forEach(show);
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, addDoc, deleteDoc, doc, query, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-  function send() {
-    const msg = input.value.trim();
-    if (!msg) return;
-    show(msg);
-    saved.push(msg);
-    localStorage.setItem("msgs", JSON.stringify(saved));
-    input.value = "";
-  }
-  document.getElementById("send").onclick = send;
-  input.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+const firebaseConfig = {
+  // PASTE YOUR CONFIG LINES HERE (apiKey, authDomain, projectId, ...)
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const box = document.getElementById("messages");
+const input = document.getElementById("text");
+const setup = document.getElementById("setup");
+const nameInput = document.getElementById("nameInput");
+let myName = localStorage.getItem("name") || "";
+let myUid = null;
+
+function askName() {
+  nameInput.value = myName;
+  setup.style.display = "flex";
+}
+document.getElementById("rename").onclick = askName;
+document.getElementById("saveName").onclick = () => {
+  const n = nameInput.value.trim();
+  if (!n) return;
+  myName = n;
+  localStorage.setItem("name", n);
+  setup.style.display = "none";
+};
+if (!myName) askName();
+
+function render(snapshot) {
+  box.innerHTML = "";
+  snapshot.forEach(d => {
+    const m = d.data();
+    const mine = m.uid === myUid;
+    const div = document.createElement("div");
+    div.className = "msg" + (mine ? " me" : "");
+    const nm = document.createElement("div");
+    nm.className = "name";
+    nm.textContent = m.name || "Unknown";
+    const tx = document.createElement("div");
+    tx.textContent = m.text;
+    div.append(nm, tx);
+    if (mine) {
+      const b = document.createElement("button");
+      b.className = "del";
+      b.textContent = "Delete";
+      b.onclick = () => {
+        if (confirm("Delete this message?")) deleteDoc(doc(db, "messages", d.id));
+      };
+      div.append(b);
+    }
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+async function send() {
+  const text = input.value.trim();
+  if (!text || !myUid) return;
+  if (!myName) { askName(); return; }
+  input.value = "";
+  await addDoc(collection(db, "messages"), {
+    text: text, name: myName, uid: myUid, time: serverTimestamp()
+  });
+}
+document.getElementById("send").onclick = send;
+input.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+
+signInAnonymously(auth).then(cred => {
+  myUid = cred.user.uid;
+  const q = query(collection(db, "messages"), orderBy("time"), limit(200));
+  onSnapshot(q, render, err => {
+    box.textContent = "Error: " + err.message;
+  });
+}).catch(err => {
+  box.textContent = "Login error: " + err.message;
+});
 </script>
 </body>
 </html>
