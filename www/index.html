@@ -39,12 +39,32 @@
   .omsg { color:#ff8a80; font-size:13px; min-height:16px; text-align:center; }
   #groupPick { width:100%; max-width:320px; max-height:35vh; overflow-y:auto; }
   .pick { display:block; padding:8px 0; }
+  .msg audio { width:210px; max-width:100%; height:40px; margin-top:4px; display:block; }
+  .badge { background:#7cc4ff; color:#000; font-size:12px; font-weight:bold; border-radius:10px; padding:2px 8px; margin-left:8px; }
+  .rt { display:flex; align-items:center; justify-content:space-between; }
+  .rt.unread { font-weight:bold; }
+  #banner { position:fixed; top:8px; left:8px; right:8px; background:#2a7fc4; color:#fff; padding:12px 14px; border-radius:14px; z-index:50; display:none; box-shadow:0 4px 16px #000a; font-size:14px; }
+  #mic, #gifBtn { padding:0 10px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; font-size:20px; }
+  #recBar { display:none; flex:1; align-items:center; gap:10px; color:#ff8a80; font-size:16px; }
+  #recBar .dot { width:12px; height:12px; border-radius:50%; background:#ff5252; animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  #recTime { flex:1; }
+  #recCancel { padding:8px 14px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; }
+  #gifPick { position:fixed; inset:0; background:#121212; display:none; flex-direction:column; z-index:40; }
+  #gifTop { display:flex; gap:8px; padding:10px; background:#1e1e1e; }
+  #gifQ { flex:1; min-width:0; padding:10px; border-radius:20px; border:none; background:#2a2a2a; color:#fff; font-size:16px; }
+  #gifTop button, #gifFoot button { padding:8px 14px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; font-size:14px; }
+  #gifGrid { flex:1; overflow-y:auto; display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:8px; align-content:start; }
+  #gifGrid img { width:100%; border-radius:8px; display:block; }
+  #gifNote { padding:16px; color:#999; text-align:center; font-size:14px; grid-column:1/-1; }
+  #gifFoot { display:flex; gap:8px; padding:10px; background:#1e1e1e; }
 </style>
 </head>
 <body>
+<div id="banner"></div>
 <header>
   <button id="backBtn" style="display:none">←</button>
-  <span id="title">School Chat v4</span>
+  <span id="title">School Chat v5</span>
   <button id="nameBtn">Me</button>
 </header>
 <div id="statusBox"></div>
@@ -62,10 +82,19 @@
   <div id="messages"></div>
   <div id="bar">
     <button id="attach">📎</button>
+    <button id="gifBtn">GIF</button>
     <input id="text" placeholder="Type a message">
+    <button id="mic">🎤</button>
     <button id="send">Send</button>
+    <div id="recBar"><span class="dot"></span><span id="recTime">0:00</span><button id="recCancel">✕ Cancel</button></div>
     <input type="file" id="file" accept="image/*" style="display:none">
   </div>
+</div>
+
+<div id="gifPick">
+  <div id="gifTop"><input id="gifQ" placeholder="Search GIFs"><button id="gifClose">✕</button></div>
+  <div id="gifGrid"></div>
+  <div id="gifFoot"><button id="gifGallery">📁 GIF from phone</button></div>
 </div>
 
 <div id="setup" class="overlay">
@@ -103,6 +132,9 @@ const firebaseConfig = {
   messagingSenderId: "313892570541",
   appId: "1:313892570541:web:2e0340bfe20342f24d4d24"
 };
+
+/* Get a free key at https://developers.giphy.com (create an "API" app). Leave empty to disable GIF search. */
+const GIPHY_KEY = "";
 
 function $(id) { return document.getElementById(id); }
 let me = JSON.parse(localStorage.getItem("profile") || "null");
@@ -160,12 +192,20 @@ $("saveProfile").onclick = async function () {
 };
 
 /* ---------- lists ---------- */
-function row(title, sub, onclick) {
+function row(title, sub, onclick, unread) {
   const d = document.createElement("div");
   d.className = "row";
   const t = document.createElement("div");
-  t.className = "rt";
-  t.textContent = title;
+  t.className = "rt" + (unread ? " unread" : "");
+  const tt = document.createElement("span");
+  tt.textContent = title;
+  t.append(tt);
+  if (unread) {
+    const b = document.createElement("span");
+    b.className = "badge";
+    b.textContent = "NEW";
+    t.append(b);
+  }
   const s = document.createElement("div");
   s.className = "rs";
   s.textContent = sub || "";
@@ -189,7 +229,7 @@ function renderList() {
       list.append(e);
     }
     chats.forEach(function (c) {
-      list.append(row(chatTitle(c), c.lastText, function () { openChat(c); }));
+      list.append(row(chatTitle(c), c.lastText, function () { openChat(c); }, isUnread(c)));
     });
   } else {
     if (!contacts.length) {
@@ -216,7 +256,20 @@ $("tabContacts").onclick = function () { setTab("contacts"); };
 function startListeners() {
   const cq = fb.query(fb.collection(fb.db, "chats"),
     fb.where("members", "array-contains", myUid));
+  let firstLoad = true;
   fb.onSnapshot(cq, function (snap) {
+    if (!firstLoad) {
+      snap.docChanges().forEach(function (ch) {
+        if (ch.type === "removed") return;
+        const c = Object.assign({ id: ch.doc.id }, ch.doc.data());
+        if (!c.lastUid || c.lastUid === myUid || !c.lastTime) return;
+        if (currentChat && currentChat.id === c.id && !document.hidden) { markSeen(c); return; }
+        if (c.lastTime.seconds <= (seenMap()[c.id] || 0)) return;
+        const who = c.type === "group" ? (c.lastName || "Someone") + " in " + c.name : (c.lastName || chatTitle(c));
+        notify(who, c.lastText || "New message", c);
+      });
+    }
+    firstLoad = false;
     chats = [];
     snap.forEach(function (d) { chats.push(Object.assign({ id: d.id }, d.data())); });
     function ts(c) { return c.lastTime ? c.lastTime.seconds : (c.lastText ? 9999999999 : 0); }
@@ -323,6 +376,7 @@ async function openDm(c) {
 }
 function openChat(c) {
   currentChat = c;
+  markSeen(chats.find(function (x) { return x.id === c.id; }) || c);
   $("title").textContent = chatTitle(c);
   $("home").style.display = "none";
   $("chat").style.display = "flex";
@@ -336,7 +390,7 @@ function openChat(c) {
 function closeChat() {
   if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
   currentChat = null;
-  $("title").textContent = "School Chat v4";
+  $("title").textContent = "School Chat v5";
   $("chat").style.display = "none";
   $("home").style.display = "flex";
   $("backBtn").style.display = "none";
@@ -368,6 +422,19 @@ function renderMessages(snapshot) {
       im.src = m.image;
       div.append(im);
     }
+    if (m.gif) {
+      const g = document.createElement("img");
+      g.src = m.gif;
+      g.loading = "lazy";
+      div.append(g);
+    }
+    if (m.audio) {
+      const a = document.createElement("audio");
+      a.controls = true;
+      a.preload = "metadata";
+      a.src = m.audio;
+      div.append(a);
+    }
     if (mine) {
       const b = document.createElement("button");
       b.className = "del";
@@ -385,17 +452,25 @@ function renderMessages(snapshot) {
 }
 
 /* ---------- sending ---------- */
-async function sendMessage(text, image) {
+async function sendMessage(text, image, extra) {
   if (!currentChat || !fb) return;
   if (!me) { openSetup(); return; }
-  await fb.addDoc(fb.collection(fb.db, "chats", currentChat.id, "messages"), {
+  extra = extra || {};
+  const data = {
     text: text, image: image || "", name: me.name, uid: myUid,
     time: fb.serverTimestamp()
-  });
+  };
+  if (extra.gif) data.gif = extra.gif;
+  if (extra.audio) { data.audio = extra.audio; data.audioSecs = extra.audioSecs || 0; }
+  await fb.addDoc(fb.collection(fb.db, "chats", currentChat.id, "messages"), data);
+  let preview = text;
+  if (!preview) preview = extra.audio ? "🎤 Voice message" : extra.gif ? "GIF" : "📷 Photo";
   try {
     await fb.updateDoc(fb.doc(fb.db, "chats", currentChat.id), {
       lastTime: fb.serverTimestamp(),
-      lastText: (text || "📷 Photo").slice(0, 60)
+      lastText: preview.slice(0, 60),
+      lastUid: myUid,
+      lastName: me.name
     });
   } catch (e) { /* preview update is not important */ }
 }
@@ -439,13 +514,205 @@ $("file").onchange = async function (e) {
   if (!f) return;
   try {
     say("Sending image...");
-    const data = await shrink(f);
+    let data;
+    if (f.type === "image/gif") {
+      if (f.size > 650 * 1024) { say("That GIF is too big (max about 650 KB)."); return; }
+      data = await readAsDataURL(f);
+    } else {
+      data = await shrink(f);
+    }
     await sendMessage($("text").value.trim(), data);
     $("text").value = "";
     say("");
   } catch (err) {
     say("Image failed: " + err.message);
   }
+};
+
+function readAsDataURL(blob) {
+  return new Promise(function (resolve, reject) {
+    const r = new FileReader();
+    r.onload = function () { resolve(r.result); };
+    r.onerror = function () { reject(new Error("Could not read file")); };
+    r.readAsDataURL(blob);
+  });
+}
+
+/* ---------- unread + notifications ---------- */
+function seenMap() { return JSON.parse(localStorage.getItem("seen") || "{}"); }
+function markSeen(c) {
+  if (!c || !c.lastTime) return;
+  const m = seenMap();
+  m[c.id] = c.lastTime.seconds;
+  localStorage.setItem("seen", JSON.stringify(m));
+}
+function isUnread(c) {
+  if (!c.lastUid || c.lastUid === myUid || !c.lastTime) return false;
+  return c.lastTime.seconds > (seenMap()[c.id] || 0);
+}
+
+let audioCtx = null;
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    o.frequency.value = 880; g.gain.value = 0.08;
+    o.start(); o.stop(audioCtx.currentTime + 0.15);
+  } catch (e) { /* sound is optional */ }
+  if (navigator.vibrate) navigator.vibrate(120);
+}
+let bannerTimer = null;
+function showBanner(text, chat) {
+  const b = $("banner");
+  b.textContent = text;
+  b.style.display = "block";
+  b.onclick = function () { b.style.display = "none"; openChat(chat); };
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function () { b.style.display = "none"; }, 4000);
+}
+function localNotif() {
+  return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+}
+async function setupNotifications() {
+  const LN = localNotif();
+  try {
+    if (LN) {
+      await LN.requestPermissions();
+      await LN.createChannel({ id: "messages", name: "Messages", importance: 5, vibration: true, visibility: 1 });
+    } else if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  } catch (e) { /* ignore */ }
+}
+async function notify(title, body, chat) {
+  const LN = localNotif();
+  if (!document.hidden) { beep(); showBanner(title + ": " + body, chat); }
+  try {
+    if (LN) {
+      await LN.schedule({ notifications: [{
+        id: Math.floor(Math.random() * 2147483000),
+        title: title, body: body, channelId: "messages",
+        extra: { chatId: chat.id }
+      }] });
+    } else if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+      new Notification(title, { body: body });
+    }
+  } catch (e) { /* ignore */ }
+}
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden && currentChat) {
+    const c = chats.find(function (x) { return x.id === currentChat.id; });
+    if (c) markSeen(c);
+  }
+});
+
+/* ---------- voice messages ---------- */
+let rec = null, recStream = null, recChunks = [], recStart = 0, recTimer = null, recCancelled = false;
+const MAX_SECS = 60;
+function fmt(n) { return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); }
+function recUI(on) {
+  $("recBar").style.display = on ? "flex" : "none";
+  $("text").style.display = on ? "none" : "";
+  $("attach").style.display = on ? "none" : "";
+  $("gifBtn").style.display = on ? "none" : "";
+  $("send").style.display = on ? "none" : "";
+  $("mic").textContent = on ? "➤" : "🎤";
+}
+async function startRec() {
+  if (!currentChat) return;
+  if (!me) { openSetup(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) { say("Voice not supported on this device."); return; }
+  try {
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) { say("Microphone blocked. Allow it in app settings."); return; }
+  const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
+    .find(function (t) { return MediaRecorder.isTypeSupported(t); }) || "";
+  rec = new MediaRecorder(recStream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : undefined);
+  recChunks = []; recCancelled = false;
+  rec.ondataavailable = function (e) { if (e.data.size) recChunks.push(e.data); };
+  rec.onstop = async function () {
+    recStream.getTracks().forEach(function (t) { t.stop(); });
+    const secs = Math.round((Date.now() - recStart) / 1000);
+    const type = rec.mimeType || "audio/webm";
+    rec = null;
+    if (recCancelled || secs < 1) return;
+    try {
+      say("Sending voice message...");
+      const data = await readAsDataURL(new Blob(recChunks, { type: type }));
+      if (data.length > 900 * 1024) { say("Voice message too long."); return; }
+      await sendMessage("", "", { audio: data, audioSecs: secs });
+      say("");
+    } catch (e) { say("Voice failed: " + e.message); }
+  };
+  rec.start();
+  recStart = Date.now();
+  recUI(true);
+  $("recTime").textContent = "Recording 0:00";
+  recTimer = setInterval(function () {
+    const s = Math.round((Date.now() - recStart) / 1000);
+    $("recTime").textContent = "Recording " + fmt(s);
+    if (s >= MAX_SECS) stopRec(false);
+  }, 500);
+}
+function stopRec(cancel) {
+  clearInterval(recTimer);
+  recCancelled = !!cancel;
+  recUI(false);
+  if (rec && rec.state !== "inactive") rec.stop();
+}
+$("mic").onclick = function () { if (rec) stopRec(false); else startRec(); };
+$("recCancel").onclick = function () { stopRec(true); };
+
+/* ---------- GIFs ---------- */
+let gifTimer = null;
+async function loadGifs(q) {
+  const grid = $("gifGrid");
+  grid.innerHTML = "";
+  const note = document.createElement("div");
+  note.id = "gifNote";
+  grid.append(note);
+  if (!GIPHY_KEY) {
+    note.textContent = "Tap the button below to send a GIF from your phone.";
+    return;
+  }
+  note.textContent = "Loading...";
+  try {
+    const url = "https://api.giphy.com/v1/gifs/" + (q ? "search" : "trending") +
+      "?api_key=" + GIPHY_KEY + "&limit=24&rating=g" + (q ? "&q=" + encodeURIComponent(q) : "");
+    const res = await fetch(url);
+    const j = await res.json();
+    grid.innerHTML = "";
+    if (!j.data || !j.data.length) { note.textContent = "No GIFs found."; grid.append(note); return; }
+    j.data.forEach(function (g) {
+      const im = document.createElement("img");
+      im.src = g.images.fixed_height_small.url;
+      im.onclick = async function () {
+        $("gifPick").style.display = "none";
+        try { await sendMessage("", "", { gif: g.images.fixed_height.url }); }
+        catch (e) { say("Send failed: " + e.message); }
+      };
+      grid.append(im);
+    });
+  } catch (e) { note.textContent = "Could not load GIFs. Check your internet."; }
+}
+$("gifBtn").onclick = function () {
+  if (!me) { openSetup(); return; }
+  $("gifQ").value = "";
+  $("gifPick").style.display = "flex";
+  loadGifs("");
+};
+$("gifClose").onclick = function () { $("gifPick").style.display = "none"; };
+$("gifQ").oninput = function () {
+  clearTimeout(gifTimer);
+  const q = $("gifQ").value.trim();
+  gifTimer = setTimeout(function () { loadGifs(q); }, 400);
+};
+$("gifGallery").onclick = function () {
+  $("gifPick").style.display = "none";
+  $("file").accept = "image/gif";
+  $("file").click();
+  setTimeout(function () { $("file").accept = "image/*"; }, 1000);
 };
 
 /* ---------- start ---------- */
@@ -471,6 +738,7 @@ $("file").onchange = async function (e) {
       serverTimestamp: fsMod.serverTimestamp
     };
     startListeners();
+    setupNotifications();
     setTab("chats");
     say("");
     if (!me) openSetup();
