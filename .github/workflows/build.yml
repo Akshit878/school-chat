@@ -15,7 +15,14 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm install
+      - name: Add notification plugin
+        run: npm install @capacitor/local-notifications@$(node -p "require('@capacitor/core/package.json').version.split('.')[0]")
       - run: npx cap add android
+      - name: Add permissions
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i '/android.permission.INTERNET/a \    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' $M
+          grep permission $M
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
