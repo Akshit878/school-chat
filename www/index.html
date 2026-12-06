@@ -4,67 +4,93 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>School Chat</title>
 <style>
+  :root { --bg:#121212; --panel:#1e1e1e; --panel2:#2a2a2a; --text:#fff; --muted:#999; --accent:#7cc4ff; --accent-text:#000; --mine:#2a7fc4; --other:#2a2a2a; --border:#222; --err:#ff8a80; }
+  [data-theme="light"] { --bg:#eef1f5; --panel:#ffffff; --panel2:#e4e8ee; --text:#111; --muted:#667; --accent:#1a73c8; --accent-text:#fff; --mine:#1a73c8; --other:#ffffff; --border:#dde2e8; --err:#c62828; }
   * { box-sizing: border-box; }
-  body { margin:0; font-family:sans-serif; background:#121212; color:#fff; height:100dvh; display:flex; flex-direction:column; }
-  header { padding:12px 14px; background:#1e1e1e; display:flex; align-items:center; gap:8px; }
-  header button { background:none; border:1px solid #7cc4ff; color:#7cc4ff; border-radius:12px; padding:6px 10px; font-size:14px; }
-  #title { flex:1; font-size:18px; font-weight:bold; color:#7cc4ff; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  #statusBox { color:#ff8a80; font-size:13px; padding:2px 12px; }
+  body { margin:0; font-family:sans-serif; background:var(--bg); color:var(--text); height:100dvh; display:flex; flex-direction:column; }
+  header { padding:12px 10px; background:var(--panel); display:flex; align-items:center; gap:6px; }
+  header button { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:12px; padding:6px 9px; font-size:14px; }
+  #title { flex:1; font-size:18px; font-weight:bold; color:var(--accent); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #statusBox { color:var(--err); font-size:13px; padding:2px 12px; }
   .screen { flex:1; min-height:0; flex-direction:column; }
-  #tabs { display:flex; background:#1e1e1e; }
-  #tabs button { flex:1; padding:12px; background:none; border:none; border-bottom:3px solid transparent; color:#aaa; font-size:15px; }
-  #tabs button.on { color:#7cc4ff; border-bottom-color:#7cc4ff; }
+  #tabs { display:flex; background:var(--panel); }
+  #tabs button { flex:1; padding:12px; background:none; border:none; border-bottom:3px solid transparent; color:var(--muted); font-size:15px; }
+  #tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+  #listSearch { margin:8px 10px; padding:10px 14px; border-radius:20px; border:none; background:var(--panel2); color:var(--text); font-size:15px; width:calc(100% - 20px); }
   #list { flex:1; overflow-y:auto; }
-  .row { padding:14px 16px; border-bottom:1px solid #222; }
-  .rt { font-size:16px; }
-  .rs { font-size:13px; color:#999; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .empty { padding:24px; color:#888; text-align:center; }
-  #actions { padding:10px; background:#1e1e1e; }
-  #actionBtn { width:100%; padding:12px; border:none; border-radius:12px; background:#7cc4ff; font-weight:bold; font-size:16px; }
-  #messages { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
-  .msg { max-width:75%; padding:8px 12px; border-radius:16px; background:#2a2a2a; align-self:flex-start; word-wrap:break-word; }
-  .msg.me { background:#2a7fc4; align-self:flex-end; }
-  .msg img { max-width:100%; border-radius:12px; margin-top:4px; display:block; }
-  .name { font-size:12px; color:#7cc4ff; margin-bottom:2px; }
-  .msg.me .name { color:#d8efff; }
-  .del { font-size:11px; background:none; border:none; color:#d8efff; padding:4px 0 0; }
-  #bar { display:flex; gap:8px; padding:10px; background:#1e1e1e; }
-  #attach { padding:0 12px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; font-size:20px; }
-  #text { flex:1; min-width:0; padding:12px; border-radius:20px; border:none; background:#2a2a2a; color:#fff; font-size:16px; }
-  #send { padding:0 18px; border:none; border-radius:20px; background:#7cc4ff; color:#000; font-weight:bold; font-size:16px; }
-  .overlay { position:fixed; inset:0; background:#121212; display:none; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:24px; overflow-y:auto; }
-  .overlay input.t { width:100%; max-width:320px; padding:12px; border-radius:12px; border:none; background:#2a2a2a; color:#fff; font-size:16px; }
-  .overlay button { padding:12px 24px; border:none; border-radius:12px; background:#7cc4ff; font-weight:bold; font-size:16px; }
-  .overlay button.grey { background:#2a2a2a; color:#fff; }
-  .omsg { color:#ff8a80; font-size:13px; min-height:16px; text-align:center; }
-  #groupPick { width:100%; max-width:320px; max-height:35vh; overflow-y:auto; }
-  .pick { display:block; padding:8px 0; }
-  .msg audio { width:210px; max-width:100%; height:40px; margin-top:4px; display:block; }
-  .badge { background:#7cc4ff; color:#000; font-size:12px; font-weight:bold; border-radius:10px; padding:2px 8px; margin-left:8px; }
-  .rt { display:flex; align-items:center; justify-content:space-between; }
+  .row { padding:14px 16px; border-bottom:1px solid var(--border); }
+  .rt { font-size:16px; display:flex; align-items:center; justify-content:space-between; }
   .rt.unread { font-weight:bold; }
-  #banner { position:fixed; top:8px; left:8px; right:8px; background:#2a7fc4; color:#fff; padding:12px 14px; border-radius:14px; z-index:50; display:none; box-shadow:0 4px 16px #000a; font-size:14px; }
-  #mic, #gifBtn { padding:0 10px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; font-size:20px; }
-  #recBar { display:none; flex:1; align-items:center; gap:10px; color:#ff8a80; font-size:16px; }
+  .rs { font-size:13px; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .empty { padding:24px; color:var(--muted); text-align:center; }
+  .badge { background:var(--accent); color:var(--accent-text); font-size:12px; font-weight:bold; border-radius:10px; padding:2px 8px; margin-left:8px; }
+  #actions { padding:10px; background:var(--panel); }
+  #actionBtn { width:100%; padding:12px; border:none; border-radius:12px; background:var(--accent); color:var(--accent-text); font-weight:bold; font-size:16px; }
+  #searchBar { display:none; padding:8px 10px; background:var(--panel); }
+  #msgSearch { width:100%; padding:10px 14px; border-radius:20px; border:none; background:var(--panel2); color:var(--text); font-size:15px; }
+  #messages { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:78%; padding:8px 12px; border-radius:16px; background:var(--other); color:var(--text); align-self:flex-start; word-wrap:break-word; box-shadow:0 1px 1px #0002; }
+  .msg.me { background:var(--mine); color:#fff; align-self:flex-end; }
+  .msg img { max-width:100%; border-radius:12px; margin-top:4px; display:block; }
+  .msg audio { width:210px; max-width:100%; height:40px; margin-top:4px; display:block; }
+  .name { font-size:12px; color:var(--accent); margin-bottom:2px; font-weight:bold; }
+  .msg.me .name { color:#d8efff; }
+  .meta { font-size:10px; opacity:.7; text-align:right; margin-top:2px; }
+  .day { align-self:center; font-size:12px; color:var(--muted); background:var(--panel2); padding:3px 12px; border-radius:10px; margin:6px 0; }
+  .quote { border-left:3px solid var(--accent); background:rgba(127,127,127,.2); padding:4px 8px; border-radius:6px; margin-bottom:4px; font-size:12px; cursor:pointer; }
+  .msg.me .quote { border-left-color:#fff; }
+  .quote .qn { font-weight:bold; opacity:.9; }
+  .quote .qt { opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px; }
+  .reacts { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+  .chip { font-size:13px; background:rgba(127,127,127,.25); color:inherit; border-radius:12px; padding:1px 8px; border:1px solid transparent; }
+  .chip.mine { border-color:var(--accent); }
+  #typing { padding:2px 14px; font-size:13px; color:var(--muted); }
+  #typing:empty { display:none; }
+  #replyBar { display:none; align-items:center; gap:8px; padding:6px 12px; background:var(--panel); border-top:1px solid var(--border); border-left:4px solid var(--accent); }
+  #replyTxt { flex:1; font-size:13px; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #replyX { background:none; border:none; color:var(--text); font-size:18px; }
+  #bar { display:flex; gap:8px; padding:10px; background:var(--panel); }
+  #attach { padding:0 12px; border:none; border-radius:20px; background:var(--panel2); color:var(--text); font-size:20px; }
+  #text { flex:1; min-width:0; padding:12px; border-radius:20px; border:none; background:var(--panel2); color:var(--text); font-size:16px; }
+  #send { padding:0 18px; border:none; border-radius:20px; background:var(--accent); color:var(--accent-text); font-weight:bold; font-size:16px; }
+  #mic, #gifBtn { padding:0 10px; border:none; border-radius:20px; background:var(--panel2); color:var(--text); font-size:20px; }
+  #recBar { display:none; flex:1; align-items:center; gap:10px; color:var(--err); font-size:16px; }
   #recBar .dot { width:12px; height:12px; border-radius:50%; background:#ff5252; animation:pulse 1s infinite; }
   @keyframes pulse { 50% { opacity:.25; } }
   #recTime { flex:1; }
-  #recCancel { padding:8px 14px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; }
-  #gifPick { position:fixed; inset:0; background:#121212; display:none; flex-direction:column; z-index:40; }
-  #gifTop { display:flex; gap:8px; padding:10px; background:#1e1e1e; }
-  #gifQ { flex:1; min-width:0; padding:10px; border-radius:20px; border:none; background:#2a2a2a; color:#fff; font-size:16px; }
-  #gifTop button, #gifFoot button { padding:8px 14px; border:none; border-radius:20px; background:#2a2a2a; color:#fff; font-size:14px; }
+  #recCancel { padding:8px 14px; border:none; border-radius:20px; background:var(--panel2); color:var(--text); }
+  .overlay { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:24px; overflow-y:auto; }
+  .overlay input.t { width:100%; max-width:320px; padding:12px; border-radius:12px; border:none; background:var(--panel2); color:var(--text); font-size:16px; }
+  .overlay button { padding:12px 24px; border:none; border-radius:12px; background:var(--accent); color:var(--accent-text); font-weight:bold; font-size:16px; }
+  .overlay button.grey { background:var(--panel2); color:var(--text); }
+  .omsg { color:var(--err); font-size:13px; min-height:16px; text-align:center; }
+  #groupPick { width:100%; max-width:320px; max-height:35vh; overflow-y:auto; }
+  .pick { display:block; padding:8px 0; }
+  #banner { position:fixed; top:8px; left:8px; right:8px; background:#2a7fc4; color:#fff; padding:12px 14px; border-radius:14px; z-index:70; display:none; box-shadow:0 4px 16px #000a; font-size:14px; }
+  #gifPick { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:40; }
+  #gifTop { display:flex; gap:8px; padding:10px; background:var(--panel); }
+  #gifQ { flex:1; min-width:0; padding:10px; border-radius:20px; border:none; background:var(--panel2); color:var(--text); font-size:16px; }
+  #gifTop button, #gifFoot button { padding:8px 14px; border:none; border-radius:20px; background:var(--panel2); color:var(--text); font-size:14px; }
   #gifGrid { flex:1; overflow-y:auto; display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:8px; align-content:start; }
   #gifGrid img { width:100%; border-radius:8px; display:block; }
-  #gifNote { padding:16px; color:#999; text-align:center; font-size:14px; grid-column:1/-1; }
-  #gifFoot { display:flex; gap:8px; padding:10px; background:#1e1e1e; }
+  #gifNote { padding:16px; color:var(--muted); text-align:center; font-size:14px; grid-column:1/-1; }
+  #gifFoot { display:flex; gap:8px; padding:10px; background:var(--panel); }
+  #sheet { position:fixed; inset:0; background:#0008; display:none; align-items:flex-end; z-index:60; }
+  #sheetBox { width:100%; background:var(--panel); border-radius:18px 18px 0 0; padding:12px; display:flex; flex-direction:column; gap:6px; }
+  .emojis { display:flex; justify-content:space-around; padding:4px 0 8px; }
+  .emojis button { font-size:26px; background:none; border:2px solid transparent; border-radius:50%; width:48px; height:48px; }
+  .emojis button.sel { border-color:var(--accent); }
+  .item { padding:14px; border:none; background:var(--panel2); color:var(--text); border-radius:12px; font-size:16px; text-align:left; }
 </style>
 </head>
 <body>
 <div id="banner"></div>
+<div id="sheet"><div id="sheetBox"></div></div>
 <header>
   <button id="backBtn" style="display:none">←</button>
-  <span id="title">School Chat v5</span>
+  <span id="title">School Chat v6</span>
+  <button id="searchBtn" style="display:none">🔍</button>
+  <button id="themeBtn">☀️</button>
   <button id="nameBtn">Me</button>
 </header>
 <div id="statusBox"></div>
@@ -74,12 +100,16 @@
     <button id="tabChats" class="on">Chats</button>
     <button id="tabContacts">Contacts</button>
   </div>
+  <input id="listSearch" placeholder="Search" autocomplete="off">
   <div id="list"></div>
   <div id="actions"><button id="actionBtn">+ New group</button></div>
 </div>
 
 <div id="chat" class="screen" style="display:none">
+  <div id="searchBar"><input id="msgSearch" placeholder="Search in this chat" autocomplete="off"></div>
   <div id="messages"></div>
+  <div id="typing"></div>
+  <div id="replyBar"><div id="replyTxt"></div><button id="replyX">✕</button></div>
   <div id="bar">
     <button id="attach">📎</button>
     <button id="gifBtn">GIF</button>
@@ -92,7 +122,7 @@
 </div>
 
 <div id="gifPick">
-  <div id="gifTop"><input id="gifQ" placeholder="Search GIFs"><button id="gifClose">✕</button></div>
+  <div id="gifTop"><input id="gifQ" placeholder="Search GIFs, then press Enter" enterkeyhint="search" autocomplete="off"><button id="gifClose">✕</button></div>
   <div id="gifGrid"></div>
   <div id="gifFoot"><button id="gifGallery">📁 GIF from phone</button></div>
 </div>
@@ -145,6 +175,9 @@ let chats = [];
 let contacts = [];
 let currentChat = null;
 let unsubMsgs = null;
+let replyTo = null, msgCache = {}, lastDocs = [], msgFilter = "", stickNext = true, listQuery = "";
+const notified = {}, typingPrev = {}, typingSeen = {}, typingLast = {};
+let typingTimer = null, lastTypingSent = 0;
 
 function say(t) { $("statusBox").textContent = t; }
 window.addEventListener("error", function (e) { say("Error: " + e.message); });
@@ -221,24 +254,29 @@ function chatTitle(c) {
 function renderList() {
   const list = $("list");
   list.innerHTML = "";
+  const qy = listQuery.toLowerCase();
+  function none(t) {
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = t;
+    list.append(e);
+  }
   if (tab === "chats") {
-    if (!chats.length) {
-      const e = document.createElement("div");
-      e.className = "empty";
-      e.textContent = "No chats yet. Add a contact, then tap them to start chatting.";
-      list.append(e);
-    }
-    chats.forEach(function (c) {
+    const shown = chats.filter(function (c) {
+      return !qy || chatTitle(c).toLowerCase().indexOf(qy) > -1 || (c.lastText || "").toLowerCase().indexOf(qy) > -1;
+    });
+    if (!chats.length) none("No chats yet. Add a contact, then tap them to start chatting.");
+    else if (!shown.length) none("No chats match your search.");
+    shown.forEach(function (c) {
       list.append(row(chatTitle(c), c.lastText, function () { openChat(c); }, isUnread(c)));
     });
   } else {
-    if (!contacts.length) {
-      const e = document.createElement("div");
-      e.className = "empty";
-      e.textContent = "No contacts yet. Tap + Add contact and type a username.";
-      list.append(e);
-    }
-    contacts.forEach(function (c) {
+    const shown = contacts.filter(function (c) {
+      return !qy || c.name.toLowerCase().indexOf(qy) > -1 || c.username.toLowerCase().indexOf(qy) > -1;
+    });
+    if (!contacts.length) none("No contacts yet. Tap + Add contact and type a username.");
+    else if (!shown.length) none("No contacts match your search.");
+    shown.forEach(function (c) {
       list.append(row(c.name, "@" + c.username, function () { openDm(c); }));
     });
   }
@@ -258,11 +296,19 @@ function startListeners() {
     fb.where("members", "array-contains", myUid));
   let firstLoad = true;
   fb.onSnapshot(cq, function (snap) {
+    snap.forEach(function (d) {
+      const c0 = Object.assign({ id: d.id }, d.data());
+      trackTyping(c0, firstLoad);
+      if (firstLoad && c0.lastTime) notified[c0.id] = c0.lastTime.seconds + "." + c0.lastTime.nanoseconds;
+    });
     if (!firstLoad) {
       snap.docChanges().forEach(function (ch) {
         if (ch.type === "removed") return;
         const c = Object.assign({ id: ch.doc.id }, ch.doc.data());
         if (!c.lastUid || c.lastUid === myUid || !c.lastTime) return;
+        const nk = c.lastTime.seconds + "." + c.lastTime.nanoseconds;
+        if (notified[c.id] === nk) return;
+        notified[c.id] = nk;
         if (currentChat && currentChat.id === c.id && !document.hidden) { markSeen(c); return; }
         if (c.lastTime.seconds <= (seenMap()[c.id] || 0)) return;
         const who = c.type === "group" ? (c.lastName || "Someone") + " in " + c.name : (c.lastName || chatTitle(c));
@@ -274,6 +320,11 @@ function startListeners() {
     snap.forEach(function (d) { chats.push(Object.assign({ id: d.id }, d.data())); });
     function ts(c) { return c.lastTime ? c.lastTime.seconds : (c.lastText ? 9999999999 : 0); }
     chats.sort(function (a, b) { return ts(b) - ts(a); });
+    if (currentChat) {
+      const fresh = chats.find(function (x) { return x.id === currentChat.id; });
+      if (fresh) currentChat = fresh;
+      updateTyping();
+    }
     renderList();
   }, function (err) { say("Chats error: " + err.message); });
 
@@ -381,6 +432,13 @@ function openChat(c) {
   $("home").style.display = "none";
   $("chat").style.display = "flex";
   $("backBtn").style.display = "inline-block";
+  $("searchBtn").style.display = "inline-block";
+  $("searchBar").style.display = "none";
+  $("msgSearch").value = "";
+  msgFilter = "";
+  stickNext = true;
+  clearReply();
+  $("typing").textContent = "";
   $("messages").innerHTML = "";
   const q = fb.query(fb.collection(fb.db, "chats", c.id, "messages"),
     fb.orderBy("time", "desc"), fb.limit(50));
@@ -390,28 +448,87 @@ function openChat(c) {
 function closeChat() {
   if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
   currentChat = null;
-  $("title").textContent = "School Chat v5";
+  $("title").textContent = "School Chat v6";
   $("chat").style.display = "none";
   $("home").style.display = "flex";
   $("backBtn").style.display = "none";
+  $("searchBtn").style.display = "none";
+  $("searchBar").style.display = "none";
+  msgFilter = "";
+  clearReply();
+  hideMenu();
 }
 $("backBtn").onclick = closeChat;
 
+function dayLabel(d) {
+  const t = new Date(), y = new Date();
+  y.setDate(t.getDate() - 1);
+  if (d.toDateString() === t.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  const o = { weekday: "short", day: "numeric", month: "short" };
+  if (d.getFullYear() !== t.getFullYear()) o.year = "numeric";
+  return d.toLocaleDateString([], o);
+}
+function previewOf(m) {
+  if (m.text) return m.text.slice(0, 80);
+  if (m.audio) return "🎤 Voice message";
+  if (m.gif) return "GIF";
+  if (m.image) return "📷 Photo";
+  return "";
+}
 function renderMessages(snapshot) {
+  lastDocs = [];
+  snapshot.forEach(function (d) { lastDocs.push(d); });
+  lastDocs.reverse();
+  drawMessages();
+}
+function drawMessages() {
   const box = $("messages");
-  const docs = [];
-  snapshot.forEach(function (d) { docs.push(d); });
-  docs.reverse();
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 150;
+  const old = box.scrollTop;
   box.innerHTML = "";
-  docs.forEach(function (d) {
+  msgCache = {};
+  const f = msgFilter.toLowerCase();
+  let lastDay = "", shown = 0;
+  lastDocs.forEach(function (d) {
     const m = d.data();
+    msgCache[d.id] = m;
+    if (f && (m.text || "").toLowerCase().indexOf(f) === -1) return;
+    shown++;
+    const when = m.time && m.time.toDate ? m.time.toDate() : new Date();
+    if (when.toDateString() !== lastDay) {
+      lastDay = when.toDateString();
+      const dv = document.createElement("div");
+      dv.className = "day";
+      dv.textContent = dayLabel(when);
+      box.appendChild(dv);
+    }
     const mine = m.uid === myUid;
     const div = document.createElement("div");
     div.className = "msg" + (mine ? " me" : "");
+    div.setAttribute("data-id", d.id);
     const nm = document.createElement("div");
     nm.className = "name";
     nm.textContent = m.name || "Unknown";
     div.append(nm);
+    if (m.replyTo) {
+      const q = document.createElement("div");
+      q.className = "quote";
+      const qn = document.createElement("div");
+      qn.className = "qn";
+      qn.textContent = m.replyTo.name || "Unknown";
+      const qt = document.createElement("div");
+      qt.className = "qt";
+      qt.textContent = m.replyTo.text || "";
+      q.append(qn, qt);
+      q.onclick = function (e) {
+        e.stopPropagation();
+        const target = box.querySelector('[data-id="' + m.replyTo.id + '"]');
+        if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+        else toast("That message is too old to show.");
+      };
+      div.append(q);
+    }
     if (m.text) {
       const tx = document.createElement("div");
       tx.textContent = m.text;
@@ -435,20 +552,44 @@ function renderMessages(snapshot) {
       a.src = m.audio;
       div.append(a);
     }
-    if (mine) {
-      const b = document.createElement("button");
-      b.className = "del";
-      b.textContent = "Delete";
-      b.onclick = function () {
-        if (confirm("Delete this message?")) {
-          fb.deleteDoc(fb.doc(fb.db, "chats", currentChat.id, "messages", d.id));
-        }
-      };
-      div.append(b);
+    const mt = document.createElement("div");
+    mt.className = "meta";
+    mt.textContent = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    div.append(mt);
+    const counts = {};
+    Object.keys(m.reactions || {}).forEach(function (u) {
+      const e = m.reactions[u];
+      counts[e] = counts[e] || { n: 0, mine: false };
+      counts[e].n++;
+      if (u === myUid) counts[e].mine = true;
+    });
+    const emojis = Object.keys(counts);
+    if (emojis.length) {
+      const rw = document.createElement("div");
+      rw.className = "reacts";
+      emojis.forEach(function (e) {
+        const c = document.createElement("button");
+        c.className = "chip" + (counts[e].mine ? " mine" : "");
+        c.textContent = e + " " + counts[e].n;
+        c.onclick = function (ev) { ev.stopPropagation(); react(d.id, e); };
+        rw.append(c);
+      });
+      div.append(rw);
     }
+    div.onclick = function (e) {
+      if (e.target.tagName === "AUDIO") return;
+      openMenu(d.id);
+    };
     box.appendChild(div);
   });
-  box.scrollTop = box.scrollHeight;
+  if (f && !shown) {
+    const em = document.createElement("div");
+    em.className = "empty";
+    em.textContent = "No messages match. (Searches the latest 50 messages.)";
+    box.appendChild(em);
+  }
+  box.scrollTop = (stickNext || near) ? box.scrollHeight : old;
+  stickNext = false;
 }
 
 /* ---------- sending ---------- */
@@ -462,7 +603,9 @@ async function sendMessage(text, image, extra) {
   };
   if (extra.gif) data.gif = extra.gif;
   if (extra.audio) { data.audio = extra.audio; data.audioSecs = extra.audioSecs || 0; }
+  if (replyTo) data.replyTo = replyTo;
   await fb.addDoc(fb.collection(fb.db, "chats", currentChat.id, "messages"), data);
+  clearReply();
   let preview = text;
   if (!preview) preview = extra.audio ? "🎤 Voice message" : extra.gif ? "GIF" : "📷 Photo";
   try {
@@ -665,7 +808,7 @@ $("mic").onclick = function () { if (rec) stopRec(false); else startRec(); };
 $("recCancel").onclick = function () { stopRec(true); };
 
 /* ---------- GIFs ---------- */
-let gifTimer = null;
+const gifCache = {};
 async function loadGifs(q) {
   const grid = $("gifGrid");
   grid.innerHTML = "";
@@ -676,25 +819,40 @@ async function loadGifs(q) {
     note.textContent = "Tap the button below to send a GIF from your phone.";
     return;
   }
-  note.textContent = "Loading...";
-  try {
-    const url = "https://api.giphy.com/v1/gifs/" + (q ? "search" : "trending") +
-      "?api_key=" + GIPHY_KEY + "&limit=24&rating=g" + (q ? "&q=" + encodeURIComponent(q) : "");
-    const res = await fetch(url);
-    const j = await res.json();
-    grid.innerHTML = "";
-    if (!j.data || !j.data.length) { note.textContent = "No GIFs found."; grid.append(note); return; }
-    j.data.forEach(function (g) {
-      const im = document.createElement("img");
-      im.src = g.images.fixed_height_small.url;
-      im.onclick = async function () {
-        $("gifPick").style.display = "none";
-        try { await sendMessage("", "", { gif: g.images.fixed_height.url }); }
-        catch (e) { say("Send failed: " + e.message); }
-      };
-      grid.append(im);
-    });
-  } catch (e) { note.textContent = "Could not load GIFs. Check your internet."; }
+  const key = q || "__trending";
+  let list = gifCache[key];
+  if (!list) {
+    note.textContent = "Loading...";
+    try {
+      const url = "https://api.giphy.com/v1/gifs/" + (q ? "search" : "trending") +
+        "?api_key=" + GIPHY_KEY + "&limit=24&rating=g" + (q ? "&q=" + encodeURIComponent(q) : "");
+      const res = await fetch(url);
+      const j = await res.json();
+      if (!res.ok) {
+        note.textContent = res.status === 429
+          ? "GIPHY limit reached. Try again in about an hour."
+          : "GIPHY error: " + ((j.meta && j.meta.msg) || res.status);
+        return;
+      }
+      list = j.data || [];
+      if (list.length) gifCache[key] = list;
+    } catch (e) {
+      note.textContent = "Could not load GIFs. Check your internet.";
+      return;
+    }
+  }
+  grid.innerHTML = "";
+  if (!list.length) { note.textContent = "No GIFs found."; grid.append(note); return; }
+  list.forEach(function (g) {
+    const im = document.createElement("img");
+    im.src = g.images.fixed_height_small.url;
+    im.onclick = async function () {
+      $("gifPick").style.display = "none";
+      try { await sendMessage("", "", { gif: g.images.fixed_height.url }); }
+      catch (e) { say("Send failed: " + e.message); }
+    };
+    grid.append(im);
+  });
 }
 $("gifBtn").onclick = function () {
   if (!me) { openSetup(); return; }
@@ -703,17 +861,173 @@ $("gifBtn").onclick = function () {
   loadGifs("");
 };
 $("gifClose").onclick = function () { $("gifPick").style.display = "none"; };
-$("gifQ").oninput = function () {
-  clearTimeout(gifTimer);
-  const q = $("gifQ").value.trim();
-  gifTimer = setTimeout(function () { loadGifs(q); }, 400);
-};
+$("gifQ").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") { e.preventDefault(); $("gifQ").blur(); loadGifs($("gifQ").value.trim()); }
+});
 $("gifGallery").onclick = function () {
   $("gifPick").style.display = "none";
   $("file").accept = "image/gif";
   $("file").click();
   setTimeout(function () { $("file").accept = "image/*"; }, 1000);
 };
+
+/* ---------- toast ---------- */
+function toast(text) {
+  const b = $("banner");
+  b.textContent = text;
+  b.onclick = null;
+  b.style.display = "block";
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function () { b.style.display = "none"; }, 1800);
+}
+
+/* ---------- theme ---------- */
+function applyTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  $("themeBtn").textContent = t === "light" ? "🌙" : "☀️";
+  localStorage.setItem("theme", t);
+}
+$("themeBtn").onclick = function () {
+  applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+};
+applyTheme(localStorage.getItem("theme") || "dark");
+
+/* ---------- search ---------- */
+$("listSearch").oninput = function () { listQuery = this.value.trim(); renderList(); };
+$("searchBtn").onclick = function () {
+  const bar = $("searchBar");
+  const on = bar.style.display === "none";
+  bar.style.display = on ? "block" : "none";
+  if (on) {
+    $("msgSearch").focus();
+  } else {
+    msgFilter = "";
+    $("msgSearch").value = "";
+    stickNext = true;
+    drawMessages();
+  }
+};
+$("msgSearch").oninput = function () {
+  msgFilter = this.value.trim();
+  stickNext = true;
+  drawMessages();
+};
+
+/* ---------- message menu: reactions, reply, copy, delete ---------- */
+function hideMenu() { $("sheet").style.display = "none"; }
+$("sheet").onclick = function (e) { if (e.target === $("sheet")) hideMenu(); };
+function openMenu(id) {
+  const m = msgCache[id];
+  if (!m) return;
+  const box = $("sheetBox");
+  box.innerHTML = "";
+  const er = document.createElement("div");
+  er.className = "emojis";
+  ["👍", "❤️", "😂", "😮", "😢", "🙏"].forEach(function (e) {
+    const b = document.createElement("button");
+    b.textContent = e;
+    if (m.reactions && m.reactions[myUid] === e) b.className = "sel";
+    b.onclick = function () { hideMenu(); react(id, e); };
+    er.append(b);
+  });
+  box.append(er);
+  function item(label, fn) {
+    const b = document.createElement("button");
+    b.className = "item";
+    b.textContent = label;
+    b.onclick = function () { hideMenu(); fn(); };
+    box.append(b);
+  }
+  item("↩ Reply", function () { startReply(id); });
+  if (m.text) item("📋 Copy", function () { copyText(m.text); });
+  if (m.uid === myUid) {
+    item("🗑 Delete", function () {
+      if (confirm("Delete this message?")) {
+        fb.deleteDoc(fb.doc(fb.db, "chats", currentChat.id, "messages", id))
+          .catch(function (err) { say("Delete failed: " + err.message); });
+      }
+    });
+  }
+  $("sheet").style.display = "flex";
+}
+async function react(id, e) {
+  const m = msgCache[id];
+  const u = {};
+  u["reactions." + myUid] = (m && m.reactions && m.reactions[myUid] === e) ? fb.deleteField() : e;
+  try {
+    await fb.updateDoc(fb.doc(fb.db, "chats", currentChat.id, "messages", id), u);
+  } catch (err) { say("Reaction failed: " + err.message); }
+}
+function startReply(id) {
+  const m = msgCache[id];
+  if (!m) return;
+  replyTo = { id: id, name: m.name || "Unknown", text: previewOf(m) };
+  $("replyTxt").textContent = "↩ " + replyTo.name + ": " + replyTo.text;
+  $("replyBar").style.display = "flex";
+  $("text").focus();
+}
+function clearReply() {
+  replyTo = null;
+  $("replyBar").style.display = "none";
+}
+$("replyX").onclick = clearReply;
+function copyText(t) {
+  function fallback() {
+    const ta = document.createElement("textarea");
+    ta.value = t;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+    ta.remove();
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(fallback);
+  else fallback();
+  toast("Copied");
+}
+
+/* ---------- typing indicator ---------- */
+function trackTyping(c, initial) {
+  const lk = c.lastTime ? c.lastTime.seconds + "." + c.lastTime.nanoseconds : "";
+  if (typingLast[c.id] !== undefined && typingLast[c.id] !== lk && c.lastUid) {
+    delete typingSeen[c.id + "|" + c.lastUid];
+  }
+  typingLast[c.id] = lk;
+  const t = c.typing || {};
+  Object.keys(t).forEach(function (u) {
+    if (u === myUid || !t[u] || t[u].seconds === undefined) return;
+    const k = c.id + "|" + u;
+    const v = t[u].seconds + "." + t[u].nanoseconds;
+    if (!(k in typingPrev)) {
+      if (!initial) typingSeen[k] = Date.now();
+    } else if (typingPrev[k] !== v) {
+      typingSeen[k] = Date.now();
+    }
+    typingPrev[k] = v;
+  });
+}
+function updateTyping() {
+  const el = $("typing");
+  clearTimeout(typingTimer);
+  if (!currentChat) { el.textContent = ""; return; }
+  const c = currentChat;
+  const names = Object.keys(c.typing || {}).filter(function (u) {
+    const seen = typingSeen[c.id + "|" + u];
+    return u !== myUid && seen && Date.now() - seen < 5000;
+  }).map(function (u) { return (c.names && c.names[u]) || "Someone"; });
+  el.textContent = names.length ? names.join(", ") + (names.length > 1 ? " are typing..." : " is typing...") : "";
+  if (names.length) typingTimer = setTimeout(updateTyping, 1000);
+}
+$("text").addEventListener("input", function () {
+  if (!currentChat || !me || !fb || !$("text").value) return;
+  const now = Date.now();
+  if (now - lastTypingSent < 3000) return;
+  lastTypingSent = now;
+  const u = {};
+  u["typing." + myUid] = fb.serverTimestamp();
+  fb.updateDoc(fb.doc(fb.db, "chats", currentChat.id), u).catch(function () { /* ignore */ });
+});
 
 /* ---------- start ---------- */
 (async function () {
@@ -735,7 +1049,7 @@ $("gifGallery").onclick = function () {
       collection: fsMod.collection, doc: fsMod.doc,
       query: fsMod.query, where: fsMod.where, orderBy: fsMod.orderBy,
       limit: fsMod.limit, onSnapshot: fsMod.onSnapshot,
-      serverTimestamp: fsMod.serverTimestamp
+      serverTimestamp: fsMod.serverTimestamp, deleteField: fsMod.deleteField
     };
     startListeners();
     setupNotifications();
