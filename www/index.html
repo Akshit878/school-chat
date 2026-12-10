@@ -81,6 +81,8 @@
   .emojis button { font-size:26px; background:none; border:2px solid transparent; border-radius:50%; width:48px; height:48px; }
   .emojis button.sel { border-color:var(--accent); }
   .item { padding:14px; border:none; background:var(--panel2); color:var(--text); border-radius:12px; font-size:16px; text-align:left; }
+  #auth { z-index:80; }
+  #lock { z-index:90; }
 </style>
 </head>
 <body>
@@ -88,7 +90,7 @@
 <div id="sheet"><div id="sheetBox"></div></div>
 <header>
   <button id="backBtn" style="display:none">←</button>
-  <span id="title">School Chat v6</span>
+  <span id="title">School Chat v7</span>
   <button id="searchBtn" style="display:none">🔍</button>
   <button id="themeBtn">☀️</button>
   <button id="nameBtn">Me</button>
@@ -127,13 +129,40 @@
   <div id="gifFoot"><button id="gifGallery">📁 GIF from phone</button></div>
 </div>
 
+<div id="auth" class="overlay">
+  <h2 id="authTitle">School Chat</h2>
+  <div id="authSub" style="color:var(--muted);font-size:14px;text-align:center;max-width:320px"></div>
+  <div id="authTabs" style="display:flex;gap:8px">
+    <button id="authTabNew">Create account</button>
+    <button class="grey" id="authTabIn">Log in</button>
+  </div>
+  <input class="t" id="aUser" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="Username (letters, numbers, _)">
+  <input class="t" id="aName" maxlength="20" placeholder="Display name everyone sees">
+  <input class="t" id="aPass" type="password" autocomplete="off" placeholder="Password">
+  <input class="t" id="aPass2" type="password" autocomplete="off" placeholder="Repeat password">
+  <div class="omsg" id="authMsg"></div>
+  <button id="authGo">Continue</button>
+  <button class="grey" id="authLogout">Log out</button>
+</div>
+
+<div id="lock" class="overlay">
+  <h2 id="lockTitle">Enter PIN</h2>
+  <input class="t" id="lockPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN (4-6 digits)">
+  <div class="omsg" id="lockMsg"></div>
+  <button id="lockOk">OK</button>
+  <button class="grey" id="lockCancel">Cancel</button>
+  <button class="grey" id="lockForgot">Forgot PIN? Log out</button>
+</div>
+
 <div id="setup" class="overlay">
-  <h2>Your profile</h2>
-  <input class="t" id="userInput" maxlength="20" autocapitalize="none" autocomplete="off" placeholder="Username (letters, numbers, _)">
+  <h2>My account</h2>
+  <div id="setupUser" style="color:var(--muted)"></div>
   <input class="t" id="nameInput" maxlength="20" placeholder="Display name everyone sees">
   <div class="omsg" id="setupMsg"></div>
-  <button id="saveProfile">Save</button>
-  <button class="grey" id="cancelSetup">Cancel</button>
+  <button id="saveProfile">Save name</button>
+  <button class="grey" id="lockBtn">App lock</button>
+  <button class="grey" id="logoutBtn">Log out</button>
+  <button class="grey" id="cancelSetup">Close</button>
 </div>
 
 <div id="addContact" class="overlay">
@@ -185,44 +214,351 @@ window.addEventListener("unhandledrejection", function (e) {
   say("Error: " + (e.reason && e.reason.message ? e.reason.message : e.reason));
 });
 
-/* ---------- profile ---------- */
+/* ---------- encryption ---------- */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const ECDH = { name: "ECDH", namedCurve: "P-256" };
+const EMAIL_DOMAIN = "@schoolchat.app";
+const keyCache = {}, pubCache = {}, plainCache = {}, previewCache = {};
+let myPriv = null;
+
+function b64(buf) {
+  const a = new Uint8Array(buf);
+  let str = "";
+  for (let i = 0; i < a.length; i += 0x8000) str += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000));
+  return btoa(str);
+}
+function unb64(str) {
+  const b = atob(str);
+  const a = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+  return a;
+}
+async function aesEnc(key, data, aad) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: enc.encode(aad) }, key, enc.encode(text));
+  return { iv: b64(iv), ct: b64(ct) };
+}
+async function aesDec(key, e, aad) {
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(e.iv), additionalData: enc.encode(aad) }, key, unb64(e.ct));
+  return dec.decode(pt);
+}
+async function sharedKey(priv, pub, salt, info) {
+  const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256);
+  const hk = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode(salt), info: enc.encode(info) },
+    hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function pwKey(pw, salt, iter) {
+  const km = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt: unb64(salt), iterations: iter },
+    km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function getPub(uid) {
+  if (pubCache[uid]) return pubCache[uid];
+  const snap = await fb.getDoc(fb.doc(fb.db, "publicKeys", uid));
+  if (!snap.exists()) return null;
+  const k = await crypto.subtle.importKey("raw", unb64(snap.data().pub), ECDH, true, []);
+  pubCache[uid] = k;
+  return k;
+}
+async function loadLocalKeys() {
+  const j = localStorage.getItem("pk_" + myUid);
+  if (!j) return false;
+  try {
+    myPriv = await crypto.subtle.importKey("jwk", JSON.parse(j), ECDH, false, ["deriveBits"]);
+    return true;
+  } catch (e) { return false; }
+}
+/* Makes sure this phone has the user's private key: from this phone, from the
+   password-locked backup, or brand new keys (first time). */
+async function restoreKeys(pw) {
+  if (await loadLocalKeys()) return;
+  const bref = fb.doc(fb.db, "keyBackups", myUid);
+  const snap = await fb.getDoc(bref);
+  let jwk;
+  if (snap.exists()) {
+    const b = snap.data();
+    try { jwk = await aesDec(await pwKey(pw, b.salt, b.iter), b, "keybackup"); }
+    catch (e) { throw new Error("Could not unlock your chat keys with this password."); }
+  } else {
+    const kp = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+    jwk = JSON.stringify(await crypto.subtle.exportKey("jwk", kp.privateKey));
+    const pub = b64(await crypto.subtle.exportKey("raw", kp.publicKey));
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const iter = 300000;
+    const e = await aesEnc(await pwKey(pw, salt, iter), jwk, "keybackup");
+    await fb.setDoc(bref, { salt: salt, iter: iter, iv: e.iv, ct: e.ct });
+    await fb.setDoc(fb.doc(fb.db, "publicKeys", myUid), { pub: pub });
+  }
+  localStorage.setItem("pk_" + myUid, jwk);
+  if (!(await loadLocalKeys())) throw new Error("Could not load chat keys.");
+}
+/* The key that encrypts one chat. DM: from both people's keys. Group: unwrapped. */
+async function chatKey(c) {
+  if (keyCache[c.id]) return keyCache[c.id];
+  if (!myPriv) return null;
+  let key = null;
+  try {
+    if (c.type === "dm") {
+      const other = c.members.find(function (u) { return u !== myUid; });
+      const pub = await getPub(other);
+      if (!pub) return null;
+      key = await sharedKey(myPriv, pub, c.id, "school-chat-v1-dm");
+    } else if (c.wrapped && c.wrapped[myUid]) {
+      const pub = await getPub(c.createdBy);
+      if (!pub) return null;
+      const wk = await sharedKey(myPriv, pub, c.id, "school-chat-v1-wrap");
+      const raw = await aesDec(wk, c.wrapped[myUid], c.id + "|" + myUid);
+      key = await crypto.subtle.importKey("raw", unb64(raw), "AES-GCM", false, ["encrypt", "decrypt"]);
+    }
+  } catch (e) { return null; }
+  if (key) keyCache[c.id] = key;
+  return key;
+}
+async function wrapGroupKey(chatId, members) {
+  const gk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const raw = b64(await crypto.subtle.exportKey("raw", gk));
+  const wrapped = {};
+  for (let i = 0; i < members.length; i++) {
+    const u = members[i];
+    const pub = await getPub(u);
+    if (!pub) return { missing: u };
+    const wk = await sharedKey(myPriv, pub, chatId, "school-chat-v1-wrap");
+    wrapped[u] = await aesEnc(wk, raw, chatId + "|" + u);
+  }
+  const key = await crypto.subtle.importKey("raw", unb64(raw), "AES-GCM", false, ["encrypt", "decrypt"]);
+  return { wrapped: wrapped, key: key };
+}
+async function maybeUpgradeGroup(c) {
+  if (c.type !== "group" || c.wrapped || c.createdBy !== myUid || !myPriv) return;
+  const w = await wrapGroupKey(c.id, c.members);
+  if (w.missing) return;
+  try {
+    await fb.updateDoc(fb.doc(fb.db, "chats", c.id), { wrapped: w.wrapped, enc: true });
+    keyCache[c.id] = w.key;
+    toast("This group is now encrypted 🔒");
+  } catch (e) { /* ignore */ }
+}
+async function previewFor(c) {
+  if (!c.lastEnc) return c.lastText || "";
+  const key = await chatKey(c);
+  if (!key) return "🔒 Message";
+  try { return JSON.parse(await aesDec(key, c.lastEnc, c.id)).t; }
+  catch (e) { return "🔒 Message"; }
+}
+function shownPreview(c) { return c.lastEnc ? (c.lastTextDec || "🔒") : (c.lastText || ""); }
+async function fillPreviews() {
+  const missing = [];
+  chats.forEach(function (c) {
+    if (!c.lastEnc) return;
+    const k = c.id + ":" + c.lastEnc.iv;
+    if (k in previewCache) c.lastTextDec = previewCache[k]; else missing.push([c, k]);
+  });
+  renderList();
+  if (!missing.length) return;
+  for (let i = 0; i < missing.length; i++) {
+    previewCache[missing[i][1]] = await previewFor(missing[i][0]);
+    missing[i][0].lastTextDec = previewCache[missing[i][1]];
+  }
+  renderList();
+}
+async function refreshTitle(c) {
+  const k = await chatKey(c);
+  if (!currentChat || currentChat.id !== c.id) return;
+  $("title").textContent = (k ? "🔒 " : "⚠ ") + chatTitle(c);
+  if (!k && c.type === "dm" && !c._warned) { c._warned = true; toast("They haven't updated to the secure version yet."); }
+}
+
+/* ---------- app lock (PIN) ---------- */
+let lockCfg = JSON.parse(localStorage.getItem("lock") || "null");
+let lockMode = null, lockTmp = "", lockFails = 0, lockUntil = 0, hiddenAt = 0;
+async function pinHash(pin, salt) {
+  const km = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveBits"]);
+  return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(salt), iterations: 100000 }, km, 256));
+}
+function showLock(mode) {
+  lockMode = mode;
+  const titles = { unlock: "Enter your PIN", set1: "Choose a PIN (4-6 digits)", set2: "Repeat the PIN", remove: "Enter your PIN to turn off lock" };
+  $("lockTitle").textContent = titles[mode];
+  $("lockPin").value = "";
+  $("lockMsg").textContent = "";
+  $("lockCancel").style.display = mode === "unlock" ? "none" : "";
+  $("lockForgot").style.display = mode === "unlock" ? "" : "none";
+  $("lock").style.display = "flex";
+  setTimeout(function () { $("lockPin").focus(); }, 100);
+}
+$("lockCancel").onclick = function () { $("lock").style.display = "none"; };
+$("lockForgot").onclick = function () {
+  if (confirm("Log out? You can log back in with your username and password.")) logout();
+};
+$("lockOk").onclick = async function () {
+  const pin = $("lockPin").value.trim();
+  const msg = $("lockMsg");
+  if (!/^\d{4,6}$/.test(pin)) { msg.textContent = "PIN must be 4 to 6 digits."; return; }
+  try {
+    if (lockMode === "set1") { lockTmp = pin; showLock("set2"); return; }
+    if (lockMode === "set2") {
+      if (pin !== lockTmp) { msg.textContent = "PINs do not match."; showLock("set1"); $("lockMsg").textContent = "PINs did not match. Try again."; return; }
+      const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+      lockCfg = { salt: salt, hash: await pinHash(pin, salt) };
+      localStorage.setItem("lock", JSON.stringify(lockCfg));
+      $("lock").style.display = "none";
+      toast("App lock is on");
+      return;
+    }
+    if (Date.now() < lockUntil) { msg.textContent = "Too many tries. Wait a few seconds."; return; }
+    if ((await pinHash(pin, lockCfg.salt)) !== lockCfg.hash) {
+      lockFails++;
+      if (lockFails >= 5) { lockFails = 0; lockUntil = Date.now() + 30000; msg.textContent = "Too many tries. Wait 30 seconds."; }
+      else msg.textContent = "Wrong PIN.";
+      $("lockPin").value = "";
+      return;
+    }
+    lockFails = 0;
+    if (lockMode === "remove") {
+      lockCfg = null;
+      localStorage.removeItem("lock");
+      toast("App lock is off");
+    }
+    $("lock").style.display = "none";
+  } catch (e) { msg.textContent = "Error: " + e.message; }
+};
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (lockCfg && hiddenAt && Date.now() - hiddenAt > 30000 && $("lock").style.display !== "flex") showLock("unlock");
+});
+
+/* ---------- account / login ---------- */
+async function logout() {
+  try { await fb.signOut(fb.auth); } catch (e) { /* ignore */ }
+  const theme = localStorage.getItem("theme");
+  localStorage.clear();
+  if (theme) localStorage.setItem("theme", theme);
+  location.reload();
+}
 function openSetup() {
-  $("userInput").value = me ? me.username : "";
-  $("userInput").disabled = !!me;
-  $("nameInput").value = me ? me.name : "";
+  if (!me) return;
+  $("setupUser").textContent = "@" + me.username;
+  $("nameInput").value = me.name;
   $("setupMsg").textContent = "";
-  $("cancelSetup").style.display = me ? "inline-block" : "none";
+  $("lockBtn").textContent = "🔒 App lock: " + (lockCfg ? "On (tap to turn off)" : "Off (tap to set a PIN)");
   $("setup").style.display = "flex";
 }
 $("nameBtn").onclick = openSetup;
 $("cancelSetup").onclick = function () { $("setup").style.display = "none"; };
+$("lockBtn").onclick = function () {
+  $("setup").style.display = "none";
+  showLock(lockCfg ? "remove" : "set1");
+};
+$("logoutBtn").onclick = function () {
+  if (confirm("Log out of this phone?")) logout();
+};
 $("saveProfile").onclick = async function () {
   const msg = $("setupMsg");
-  if (!fb) { msg.textContent = "Not connected yet. Check your internet."; return; }
   const name = $("nameInput").value.trim();
   if (!name) { msg.textContent = "Type a display name."; return; }
   try {
-    if (me) {
-      await fb.updateDoc(fb.doc(fb.db, "usernames", me.username), { name: name });
-      me.name = name;
-    } else {
-      const username = $("userInput").value.trim().toLowerCase();
-      if (!/^[a-z0-9_]{3,20}$/.test(username)) {
-        msg.textContent = "Username: 3-20 letters, numbers or _";
-        return;
-      }
-      const ref = fb.doc(fb.db, "usernames", username);
-      const snap = await fb.getDoc(ref);
-      if (snap.exists()) { msg.textContent = "That username is taken."; return; }
-      await fb.setDoc(ref, { uid: myUid, name: name });
-      me = { username: username, name: name };
-    }
+    await fb.updateDoc(fb.doc(fb.db, "usernames", me.username), { name: name });
+    me.name = name;
     localStorage.setItem("profile", JSON.stringify(me));
     $("setup").style.display = "none";
+  } catch (e) { msg.textContent = "Failed: " + e.message; }
+};
+
+let authMode = "new";
+function openAuth(mode) {
+  authMode = mode;
+  const isNew = mode === "new", isIn = mode === "in", isUp = mode === "upgrade", isRe = mode === "restore";
+  $("authTitle").textContent = isUp ? "Secure your account" : isRe ? "Unlock your chats" : "School Chat";
+  $("authSub").textContent = isUp ? "Set a password. Your chats will be locked with it."
+    : isRe ? "Enter your password to unlock your chat keys on this phone." : "";
+  $("authTabs").style.display = (isNew || isIn) ? "flex" : "none";
+  $("authTabNew").className = isNew ? "" : "grey";
+  $("authTabIn").className = isIn ? "" : "grey";
+  $("aUser").style.display = isRe ? "none" : "";
+  $("aUser").disabled = isUp;
+  if (isUp) $("aUser").value = me.username;
+  $("aName").style.display = isNew ? "" : "none";
+  $("aPass").placeholder = isNew || isUp ? "Password (at least 8 characters)" : "Password";
+  $("aPass").value = "";
+  $("aPass2").value = "";
+  $("aPass2").style.display = (isNew || isUp) ? "" : "none";
+  $("authLogout").style.display = (isRe || isUp) ? "" : "none";
+  $("authMsg").textContent = "";
+  $("authGo").textContent = isNew ? "Create account" : isIn ? "Log in" : isUp ? "Set password" : "Unlock";
+  $("auth").style.display = "flex";
+}
+$("authTabNew").onclick = function () { openAuth("new"); };
+$("authTabIn").onclick = function () { openAuth("in"); };
+$("authLogout").onclick = function () { logout(); };
+function authError(e) {
+  const c = e && e.code;
+  if (c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/user-not-found" || c === "auth/invalid-login-credentials")
+    return "Wrong username or password.";
+  if (c === "auth/email-already-in-use") return "That username is taken.";
+  if (c === "auth/too-many-requests") return "Too many tries. Wait a few minutes.";
+  if (c === "auth/operation-not-allowed") return "Turn on Email/Password sign-in in Firebase Authentication.";
+  if (c === "auth/network-request-failed") return "No internet connection.";
+  return e && e.message ? e.message : String(e);
+}
+$("authGo").onclick = async function () {
+  const msg = $("authMsg"), btn = $("authGo");
+  const user = $("aUser").value.trim().toLowerCase().replace(/^@/, "");
+  const pw = $("aPass").value;
+  if (!fb) { msg.textContent = "Not connected yet. Check your internet."; return; }
+  try {
+    if (authMode === "new" || authMode === "upgrade") {
+      if (pw.length < 8) { msg.textContent = "Password must be at least 8 characters."; return; }
+      if (pw !== $("aPass2").value) { msg.textContent = "Passwords do not match."; return; }
+    }
+    if (authMode === "new") {
+      if (!/^[a-z0-9_]{3,20}$/.test(user)) { msg.textContent = "Username: 3-20 letters, numbers or _"; return; }
+      if (!$("aName").value.trim()) { msg.textContent = "Type a display name."; return; }
+    }
+    if (authMode === "in" && (!user || !pw)) { msg.textContent = "Type your username and password."; return; }
+    btn.disabled = true;
+    msg.textContent = "Please wait...";
+    if (authMode === "new") {
+      const name = $("aName").value.trim();
+      let u = fb.auth.currentUser;
+      if (!u) u = (await fb.signInAnonymously(fb.auth)).user;
+      const ref = fb.doc(fb.db, "usernames", user);
+      if ((await fb.getDoc(ref)).exists()) { msg.textContent = "That username is taken."; return; }
+      await fb.linkWithCredential(u, fb.EmailAuthProvider.credential(user + EMAIL_DOMAIN, pw));
+      myUid = u.uid;
+      await fb.setDoc(ref, { uid: myUid, name: name });
+      me = { username: user, name: name };
+    } else if (authMode === "in") {
+      const cred = await fb.signInWithEmailAndPassword(fb.auth, user + EMAIL_DOMAIN, pw);
+      myUid = cred.user.uid;
+      const snap = await fb.getDoc(fb.doc(fb.db, "usernames", user));
+      me = { username: user, name: snap.exists() ? snap.data().name : user };
+    } else if (authMode === "upgrade") {
+      const u = fb.auth.currentUser;
+      await fb.linkWithCredential(u, fb.EmailAuthProvider.credential(me.username + EMAIL_DOMAIN, pw));
+      myUid = u.uid;
+    }
+    msg.textContent = "Setting up your keys...";
+    await restoreKeys(pw);
+    localStorage.setItem("profile", JSON.stringify(me));
+    $("auth").style.display = "none";
+    $("aPass").value = ""; $("aPass2").value = "";
+    startApp();
   } catch (e) {
-    msg.textContent = "Failed: " + e.message;
+    msg.textContent = authError(e);
+  } finally {
+    btn.disabled = false;
   }
 };
+function startApp() {
+  startListeners();
+  setupNotifications();
+  setTab("chats");
+  say("");
+}
 
 /* ---------- lists ---------- */
 function row(title, sub, onclick, unread) {
@@ -263,12 +599,12 @@ function renderList() {
   }
   if (tab === "chats") {
     const shown = chats.filter(function (c) {
-      return !qy || chatTitle(c).toLowerCase().indexOf(qy) > -1 || (c.lastText || "").toLowerCase().indexOf(qy) > -1;
+      return !qy || chatTitle(c).toLowerCase().indexOf(qy) > -1 || shownPreview(c).toLowerCase().indexOf(qy) > -1;
     });
     if (!chats.length) none("No chats yet. Add a contact, then tap them to start chatting.");
     else if (!shown.length) none("No chats match your search.");
     shown.forEach(function (c) {
-      list.append(row(chatTitle(c), c.lastText, function () { openChat(c); }, isUnread(c)));
+      list.append(row(chatTitle(c), shownPreview(c), function () { openChat(c); }, isUnread(c)));
     });
   } else {
     const shown = contacts.filter(function (c) {
@@ -312,7 +648,7 @@ function startListeners() {
         if (currentChat && currentChat.id === c.id && !document.hidden) { markSeen(c); return; }
         if (c.lastTime.seconds <= (seenMap()[c.id] || 0)) return;
         const who = c.type === "group" ? (c.lastName || "Someone") + " in " + c.name : (c.lastName || chatTitle(c));
-        notify(who, c.lastText || "New message", c);
+        previewFor(c).then(function (pv) { notify(who, pv || "New message", c); });
       });
     }
     firstLoad = false;
@@ -324,8 +660,9 @@ function startListeners() {
       const fresh = chats.find(function (x) { return x.id === currentChat.id; });
       if (fresh) currentChat = fresh;
       updateTyping();
+      refreshTitle(currentChat);
     }
-    renderList();
+    fillPreviews();
   }, function (err) { say("Chats error: " + err.message); });
 
   fb.onSnapshot(fb.collection(fb.db, "users", myUid, "contacts"), function (snap) {
@@ -399,12 +736,21 @@ $("createGroup").onclick = async function () {
     names[c.uid] = c.name;
   });
   try {
-    const ref = await fb.addDoc(fb.collection(fb.db, "chats"), {
+    msg.textContent = "Creating...";
+    const ref = fb.doc(fb.collection(fb.db, "chats"));
+    const w = await wrapGroupKey(ref.id, members);
+    if (w.missing) {
+      msg.textContent = (names[w.missing] || "Someone") + " has not updated the app and logged in yet.";
+      return;
+    }
+    await fb.setDoc(ref, {
       type: "group", name: name, members: members, names: names,
-      createdBy: myUid, lastTime: fb.serverTimestamp(), lastText: ""
+      createdBy: myUid, lastTime: fb.serverTimestamp(), lastText: "",
+      wrapped: w.wrapped, enc: true
     });
+    keyCache[ref.id] = w.key;
     $("newGroup").style.display = "none";
-    openChat({ id: ref.id, type: "group", name: name, members: members, names: names });
+    openChat({ id: ref.id, type: "group", name: name, members: members, names: names, createdBy: myUid, wrapped: w.wrapped });
   } catch (e) {
     msg.textContent = "Failed: " + e.message;
   }
@@ -429,6 +775,8 @@ function openChat(c) {
   currentChat = c;
   markSeen(chats.find(function (x) { return x.id === c.id; }) || c);
   $("title").textContent = chatTitle(c);
+  refreshTitle(c);
+  maybeUpgradeGroup(c);
   $("home").style.display = "none";
   $("chat").style.display = "flex";
   $("backBtn").style.display = "inline-block";
@@ -448,7 +796,7 @@ function openChat(c) {
 function closeChat() {
   if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
   currentChat = null;
-  $("title").textContent = "School Chat v6";
+  $("title").textContent = "School Chat v7";
   $("chat").style.display = "none";
   $("home").style.display = "flex";
   $("backBtn").style.display = "none";
@@ -476,10 +824,38 @@ function previewOf(m) {
   if (m.image) return "📷 Photo";
   return "";
 }
-function renderMessages(snapshot) {
-  lastDocs = [];
-  snapshot.forEach(function (d) { lastDocs.push(d); });
-  lastDocs.reverse();
+let renderSeq = 0;
+async function renderMessages(snapshot) {
+  const seq = ++renderSeq;
+  const chat = currentChat;
+  const raw = [];
+  snapshot.forEach(function (d) { raw.push(d); });
+  raw.reverse();
+  let key = null;
+  if (chat && raw.some(function (d) { return d.data().enc; })) key = await chatKey(chat);
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const d = raw[i];
+    const m = d.data();
+    let p = m;
+    if (m.enc) {
+      const ck = d.id + ":" + m.iv;
+      if (plainCache[ck]) {
+        p = Object.assign({}, m, plainCache[ck]);
+      } else {
+        try {
+          const pl = JSON.parse(await aesDec(key, m, chat.id));
+          plainCache[ck] = pl;
+          p = Object.assign({}, m, pl);
+        } catch (e) {
+          p = Object.assign({}, m, { name: "🔒", text: "🔒 Can't decrypt this message" });
+        }
+      }
+    }
+    out.push({ id: d.id, m: p });
+  }
+  if (seq !== renderSeq || currentChat !== chat) return;
+  lastDocs = out;
   drawMessages();
 }
 function drawMessages() {
@@ -491,7 +867,7 @@ function drawMessages() {
   const f = msgFilter.toLowerCase();
   let lastDay = "", shown = 0;
   lastDocs.forEach(function (d) {
-    const m = d.data();
+    const m = d.m;
     msgCache[d.id] = m;
     if (f && (m.text || "").toLowerCase().indexOf(f) === -1) return;
     shown++;
@@ -595,34 +971,47 @@ function drawMessages() {
 /* ---------- sending ---------- */
 async function sendMessage(text, image, extra) {
   if (!currentChat || !fb) return;
-  if (!me) { openSetup(); return; }
+  if (!me) return;
   extra = extra || {};
-  const data = {
-    text: text, image: image || "", name: me.name, uid: myUid,
-    time: fb.serverTimestamp()
-  };
-  if (extra.gif) data.gif = extra.gif;
-  if (extra.audio) { data.audio = extra.audio; data.audioSecs = extra.audioSecs || 0; }
-  if (replyTo) data.replyTo = replyTo;
-  await fb.addDoc(fb.collection(fb.db, "chats", currentChat.id, "messages"), data);
+  const chat = currentChat;
+  let preview = text || (extra.audio ? "🎤 Voice message" : extra.gif ? "GIF" : "📷 Photo");
+  preview = preview.slice(0, 60);
+  const data = { uid: myUid, time: fb.serverTimestamp() };
+  const upd = { lastTime: fb.serverTimestamp(), lastUid: myUid, lastName: me.name };
+  const key = await chatKey(chat);
+  if (key) {
+    const payload = { name: me.name, text: text || "" };
+    if (image) payload.image = image;
+    if (extra.gif) payload.gif = extra.gif;
+    if (extra.audio) { payload.audio = extra.audio; payload.audioSecs = extra.audioSecs || 0; }
+    if (replyTo) payload.replyTo = replyTo;
+    if (JSON.stringify(payload).length > 700 * 1024) throw new Error("That message is too big to send.");
+    const e = await aesEnc(key, payload, chat.id);
+    data.enc = 1; data.iv = e.iv; data.ct = e.ct;
+    upd.lastEnc = await aesEnc(key, { t: preview }, chat.id);
+    upd.lastText = "";
+  } else if (chat.type === "group" && !chat.wrapped) {
+    data.name = me.name; data.text = text || ""; data.image = image || "";
+    if (extra.gif) data.gif = extra.gif;
+    if (extra.audio) { data.audio = extra.audio; data.audioSecs = extra.audioSecs || 0; }
+    if (replyTo) data.replyTo = replyTo;
+    upd.lastText = preview;
+  } else {
+    throw new Error(chat.type === "dm"
+      ? "The other person has not updated the app and logged in yet."
+      : "Could not open this group's key.");
+  }
+  await fb.addDoc(fb.collection(fb.db, "chats", chat.id, "messages"), data);
   clearReply();
-  let preview = text;
-  if (!preview) preview = extra.audio ? "🎤 Voice message" : extra.gif ? "GIF" : "📷 Photo";
-  try {
-    await fb.updateDoc(fb.doc(fb.db, "chats", currentChat.id), {
-      lastTime: fb.serverTimestamp(),
-      lastText: preview.slice(0, 60),
-      lastUid: myUid,
-      lastName: me.name
-    });
-  } catch (e) { /* preview update is not important */ }
+  try { await fb.updateDoc(fb.doc(fb.db, "chats", chat.id), upd); }
+  catch (e) { /* preview update is not important */ }
 }
 async function send() {
   const text = $("text").value.trim();
   if (!text) return;
   $("text").value = "";
   try { await sendMessage(text, ""); }
-  catch (e) { say("Send failed: " + e.message); }
+  catch (e) { $("text").value = text; say("Send failed: " + e.message); }
 }
 $("send").onclick = send;
 $("text").addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
@@ -659,7 +1048,7 @@ $("file").onchange = async function (e) {
     say("Sending image...");
     let data;
     if (f.type === "image/gif") {
-      if (f.size > 650 * 1024) { say("That GIF is too big (max about 650 KB)."); return; }
+      if (f.size > 450 * 1024) { say("That GIF is too big (max about 450 KB)."); return; }
       data = await readAsDataURL(f);
     } else {
       data = await shrink(f);
@@ -783,7 +1172,7 @@ async function startRec() {
     try {
       say("Sending voice message...");
       const data = await readAsDataURL(new Blob(recChunks, { type: type }));
-      if (data.length > 900 * 1024) { say("Voice message too long."); return; }
+      if (data.length > 600 * 1024) { say("Voice message too long."); return; }
       await sendMessage("", "", { audio: data, audioSecs: secs });
       say("");
     } catch (e) { say("Voice failed: " + e.message); }
@@ -1030,6 +1419,7 @@ $("text").addEventListener("input", function () {
 });
 
 /* ---------- start ---------- */
+if (lockCfg) showLock("unlock");
 (async function () {
   try {
     say("Connecting...");
@@ -1040,10 +1430,13 @@ $("text").addEventListener("input", function () {
     const app = appMod.initializeApp(firebaseConfig);
     const auth = authMod.getAuth(app);
     const db = fsMod.getFirestore(app);
-    const cred = await authMod.signInAnonymously(auth);
-    myUid = cred.user.uid;
     fb = {
-      db: db,
+      db: db, auth: auth,
+      signInAnonymously: authMod.signInAnonymously,
+      signInWithEmailAndPassword: authMod.signInWithEmailAndPassword,
+      linkWithCredential: authMod.linkWithCredential,
+      EmailAuthProvider: authMod.EmailAuthProvider,
+      signOut: authMod.signOut,
       addDoc: fsMod.addDoc, setDoc: fsMod.setDoc, getDoc: fsMod.getDoc,
       updateDoc: fsMod.updateDoc, deleteDoc: fsMod.deleteDoc,
       collection: fsMod.collection, doc: fsMod.doc,
@@ -1051,11 +1444,27 @@ $("text").addEventListener("input", function () {
       limit: fsMod.limit, onSnapshot: fsMod.onSnapshot,
       serverTimestamp: fsMod.serverTimestamp, deleteField: fsMod.deleteField
     };
-    startListeners();
-    setupNotifications();
-    setTab("chats");
+    const user = await new Promise(function (resolve) {
+      const un = authMod.onAuthStateChanged(auth, function (u) { un(); resolve(u); });
+    });
+    if (user) myUid = user.uid;
+    if (user && !user.isAnonymous) {
+      const username = (user.email || "").split("@")[0];
+      const ref = fb.doc(fb.db, "usernames", username);
+      const snap = await fb.getDoc(ref);
+      let name = username;
+      if (snap.exists()) name = snap.data().name;
+      else await fb.setDoc(ref, { uid: myUid, name: username });
+      me = { username: username, name: name };
+      localStorage.setItem("profile", JSON.stringify(me));
+      if (await loadLocalKeys()) startApp(); else openAuth("restore");
+    } else if (user && me) {
+      openAuth("upgrade");
+    } else {
+      me = null;
+      openAuth("new");
+    }
     say("");
-    if (!me) openSetup();
   } catch (e) {
     say("Firebase error: " + e.message);
   }
