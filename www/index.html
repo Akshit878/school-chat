@@ -4,10 +4,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>School Chat</title>
 <style>
-  :root { --bg:#121212; --panel:#1e1e1e; --panel2:#2a2a2a; --text:#fff; --muted:#999; --accent:#7cc4ff; --accent-text:#000; --mine:#2a7fc4; --other:#2a2a2a; --border:#222; --err:#ff8a80; }
-  [data-theme="light"] { --bg:#eef1f5; --panel:#ffffff; --panel2:#e4e8ee; --text:#111; --muted:#667; --accent:#1a73c8; --accent-text:#fff; --mine:#1a73c8; --other:#ffffff; --border:#dde2e8; --err:#c62828; }
+  :root { --bg:#121212; --panel:#1e1e1e; --panel2:#2a2a2a; --text:#fff; --muted:#999; --accent:#7cc4ff; --accent-text:#000; --border:#222; --err:#ff8a80; --font:sans-serif; --bgimg:none; --bs:50%; --bl:28%; --btext:#fff; --ns:90%; --nl:75%; }
+  [data-theme="light"] { --bg:#eef1f5; --panel:#ffffff; --panel2:#e4e8ee; --text:#111; --muted:#667; --accent:#1a73c8; --accent-text:#fff; --border:#dde2e8; --err:#c62828; --bs:80%; --bl:88%; --btext:#111; --ns:70%; --nl:28%; }
+  [data-theme="sunset"] { --bg:#2b1238; --panel:#3d1a4f; --panel2:#56275f; --text:#fff3ea; --muted:#e6b3b8; --accent:#ff9a5a; --accent-text:#2b1238; --border:#6b3470; --err:#ffb3a0; --bgimg:linear-gradient(180deg,#2b1238 0%,#5a1f4d 55%,#a1456a 100%); --bs:62%; --bl:36%; --btext:#fff; --ns:95%; --nl:78%; }
+  [data-theme="cyber"] { --bg:#05060f; --panel:#0a0e1f; --panel2:#111a33; --text:#e6faff; --muted:#7fa7c4; --accent:#00f0ff; --accent-text:#001014; --border:#00f0ff30; --err:#ff5c8a; --font:"Courier New",Courier,monospace; --bgimg:radial-gradient(circle at 15% 0%,#12306066,transparent 55%),radial-gradient(circle at 100% 100%,#5a0f4f66,transparent 50%); --bs:85%; --bl:13%; --btext:#eaffff; --ns:100%; --nl:70%; }
   * { box-sizing: border-box; }
-  body { margin:0; font-family:sans-serif; background:var(--bg); color:var(--text); height:100dvh; display:flex; flex-direction:column; }
+  body { margin:0; font-family:var(--font); background:var(--bg); background-image:var(--bgimg); background-attachment:fixed; color:var(--text); height:100dvh; display:flex; flex-direction:column; }
   header { padding:12px 10px; background:var(--panel); display:flex; align-items:center; gap:6px; }
   header button { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:12px; padding:6px 9px; font-size:14px; }
   #title { flex:1; font-size:18px; font-weight:bold; color:var(--accent); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -29,16 +31,14 @@
   #searchBar { display:none; padding:8px 10px; background:var(--panel); }
   #msgSearch { width:100%; padding:10px 14px; border-radius:20px; border:none; background:var(--panel2); color:var(--text); font-size:15px; }
   #messages { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
-  .msg { max-width:78%; padding:8px 12px; border-radius:16px; background:var(--other); color:var(--text); align-self:flex-start; word-wrap:break-word; box-shadow:0 1px 1px #0002; }
-  .msg.me { background:var(--mine); color:#fff; align-self:flex-end; }
+  .msg { max-width:78%; padding:8px 12px; border-radius:16px; background:hsl(var(--h,210) var(--bs) var(--bl)); color:var(--btext); align-self:flex-start; word-wrap:break-word; box-shadow:0 1px 1px #0002; }
+  .msg.me { align-self:flex-end; }
   .msg img { max-width:100%; border-radius:12px; margin-top:4px; display:block; }
   .msg audio { width:210px; max-width:100%; height:40px; margin-top:4px; display:block; }
-  .name { font-size:12px; color:var(--accent); margin-bottom:2px; font-weight:bold; }
-  .msg.me .name { color:#d8efff; }
+  .name { font-size:12px; color:hsl(var(--h,210) var(--ns) var(--nl)); margin-bottom:2px; font-weight:bold; }
   .meta { font-size:10px; opacity:.7; text-align:right; margin-top:2px; }
   .day { align-self:center; font-size:12px; color:var(--muted); background:var(--panel2); padding:3px 12px; border-radius:10px; margin:6px 0; }
-  .quote { border-left:3px solid var(--accent); background:rgba(127,127,127,.2); padding:4px 8px; border-radius:6px; margin-bottom:4px; font-size:12px; cursor:pointer; }
-  .msg.me .quote { border-left-color:#fff; }
+  .quote { border-left:3px solid hsl(var(--h,210) 90% 70%); background:rgba(127,127,127,.2); padding:4px 8px; border-radius:6px; margin-bottom:4px; font-size:12px; cursor:pointer; }
   .quote .qn { font-weight:bold; opacity:.9; }
   .quote .qt { opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px; }
   .reacts { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
@@ -83,6 +83,23 @@
   .item { padding:14px; border:none; background:var(--panel2); color:var(--text); border-radius:12px; font-size:16px; text-align:left; }
   #auth { z-index:80; }
   #lock { z-index:90; }
+  .logo { display:inline-block; flex:none; }
+  .logo svg { width:100%; height:100%; display:block; }
+  .sheetTitle { font-weight:bold; color:var(--muted); padding:2px 6px; }
+  .row2 { display:flex; gap:8px; }
+  .row2 .item { flex:1; text-align:center; }
+  .item.sel { outline:2px solid var(--accent); }
+  [data-shape="round"] .msg { border-radius:20px; }
+  [data-shape="tail"] .msg { border-radius:16px 16px 16px 4px; }
+  [data-shape="tail"] .msg.me { border-radius:16px 16px 4px 16px; }
+  [data-shape="sharp"] .msg { border-radius:4px; }
+  [data-theme="sunset"] header { background:linear-gradient(90deg,#4a1d5a,#7a2d5f); }
+  [data-theme="sunset"] #actionBtn, [data-theme="sunset"] #send { background:linear-gradient(90deg,#ff9a5a,#ff5f8a); }
+  [data-theme="cyber"] .msg { border:1px solid hsl(var(--h,190) 100% 60%); box-shadow:0 0 8px hsl(var(--h,190) 100% 55% / .55); }
+  [data-theme="cyber"] header { border-bottom:1px solid #00f0ff66; box-shadow:0 0 14px #00f0ff33; }
+  [data-theme="cyber"] #title { text-shadow:0 0 8px #00f0ff; }
+  [data-theme="cyber"] #actionBtn, [data-theme="cyber"] #send, [data-theme="cyber"] .overlay button:not(.grey) { box-shadow:0 0 12px #00f0ff88; }
+  [data-theme="cyber"] #text:focus, [data-theme="cyber"] #listSearch:focus { outline:1px solid #00f0ff; box-shadow:0 0 8px #00f0ff88; }
 </style>
 </head>
 <body>
@@ -90,9 +107,10 @@
 <div id="sheet"><div id="sheetBox"></div></div>
 <header>
   <button id="backBtn" style="display:none">←</button>
-  <span id="title">School Chat v7</span>
+  <span class="logo" id="logoH" style="width:30px;height:30px"></span>
+  <span id="title">School Chat</span>
   <button id="searchBtn" style="display:none">🔍</button>
-  <button id="themeBtn">☀️</button>
+  <button id="themeBtn">🎨</button>
   <button id="nameBtn">Me</button>
 </header>
 <div id="statusBox"></div>
@@ -130,6 +148,7 @@
 </div>
 
 <div id="auth" class="overlay">
+  <div class="logo" style="width:96px;height:96px"></div>
   <h2 id="authTitle">School Chat</h2>
   <div id="authSub" style="color:var(--muted);font-size:14px;text-align:center;max-width:320px"></div>
   <div id="authTabs" style="display:flex;gap:8px">
@@ -434,9 +453,10 @@ document.addEventListener("visibilitychange", function () {
 /* ---------- account / login ---------- */
 async function logout() {
   try { await fb.signOut(fb.auth); } catch (e) { /* ignore */ }
-  const theme = localStorage.getItem("theme");
+  const theme = localStorage.getItem("theme"), shape = localStorage.getItem("shape");
   localStorage.clear();
   if (theme) localStorage.setItem("theme", theme);
+  if (shape) localStorage.setItem("shape", shape);
   location.reload();
 }
 function openSetup() {
@@ -780,6 +800,7 @@ function openChat(c) {
   $("home").style.display = "none";
   $("chat").style.display = "flex";
   $("backBtn").style.display = "inline-block";
+  $("logoH").style.display = "none";
   $("searchBtn").style.display = "inline-block";
   $("searchBar").style.display = "none";
   $("msgSearch").value = "";
@@ -796,10 +817,11 @@ function openChat(c) {
 function closeChat() {
   if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
   currentChat = null;
-  $("title").textContent = "School Chat v7";
+  $("title").textContent = "School Chat";
   $("chat").style.display = "none";
   $("home").style.display = "flex";
   $("backBtn").style.display = "none";
+  $("logoH").style.display = "";
   $("searchBtn").style.display = "none";
   $("searchBar").style.display = "none";
   msgFilter = "";
@@ -883,6 +905,7 @@ function drawMessages() {
     const div = document.createElement("div");
     div.className = "msg" + (mine ? " me" : "");
     div.setAttribute("data-id", d.id);
+    div.style.setProperty("--h", hueOf(m.uid));
     const nm = document.createElement("div");
     nm.className = "name";
     nm.textContent = m.name || "Unknown";
@@ -1270,16 +1293,63 @@ function toast(text) {
   bannerTimer = setTimeout(function () { b.style.display = "none"; }, 1800);
 }
 
-/* ---------- theme ---------- */
+/* ---------- logo, themes, bubble look ---------- */
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1450"/><stop offset=".55" stop-color="#c2417a"/><stop offset="1" stop-color="#ff8a4c"/></linearGradient><clipPath id="lc"><circle cx="256" cy="256" r="256"/></clipPath></defs><g clip-path="url(#lc)"><rect width="512" height="512" fill="url(#lg)"/><circle cx="256" cy="310" r="150" fill="#ffd27a" opacity="0.92"/><rect x="234" y="310" width="44" height="60" rx="14" fill="#e8b08a"/><path d="M96 520 C96 404 170 356 256 356 C342 356 416 404 416 520 Z" fill="#28407a"/><path d="M220 358 L256 414 L292 358 Z" fill="#ffffff"/><path d="M248 400 L264 400 L271 474 L256 490 L241 474 Z" fill="#ff5a5f"/><ellipse cx="256" cy="248" rx="78" ry="88" fill="#f2c4a0"/><path d="M176 236 C170 148 342 148 336 236 C318 198 290 186 256 186 C222 186 194 198 176 236 Z" fill="#2a1a14"/><circle cx="228" cy="254" r="7" fill="#2a1a14"/><circle cx="284" cy="254" r="7" fill="#2a1a14"/><circle cx="214" cy="276" r="10" fill="#ff8a7a" opacity="0.35"/><circle cx="298" cy="276" r="10" fill="#ff8a7a" opacity="0.35"/><path d="M228 284 Q256 310 284 284" stroke="#8a4b3a" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M184 176 L184 214 C184 234 328 234 328 214 L328 176 L256 204 Z" fill="#1b2540"/><polygon points="256,92 410,148 256,204 102,148" fill="#111827"/><line x1="256" y1="148" x2="392" y2="170" stroke="#ffcc33" stroke-width="6" stroke-linecap="round"/><line x1="392" y1="170" x2="392" y2="216" stroke="#ffcc33" stroke-width="6" stroke-linecap="round"/><rect x="385" y="214" width="14" height="26" rx="5" fill="#ffcc33"/></g></svg>';
+document.querySelectorAll(".logo").forEach(function (el) { el.innerHTML = LOGO_SVG; });
+function hueOf(uid) {
+  let h = 0;
+  const t = String(uid || "x");
+  for (let i = 0; i < t.length; i++) h = (Math.imul(h, 31) + t.charCodeAt(i)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x45d9f3b) >>> 0; h ^= h >>> 16; h = Math.imul(h, 0x45d9f3b) >>> 0; h ^= h >>> 16;
+  return (h >>> 0) % 360;
+}
+const THEMES = [["dark", "🌙 Dark"], ["light", "☀️ Light"], ["sunset", "🌅 Sunset"], ["cyber", "⚡ Cyber"]];
+const SHAPES = [["round", "Round"], ["tail", "Tail"], ["sharp", "Sharp"]];
 function applyTheme(t) {
+  if (!THEMES.some(function (x) { return x[0] === t; })) t = "dark";
   document.documentElement.setAttribute("data-theme", t);
-  $("themeBtn").textContent = t === "light" ? "🌙" : "☀️";
   localStorage.setItem("theme", t);
 }
-$("themeBtn").onclick = function () {
-  applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
-};
+function applyShape(sh) {
+  if (!SHAPES.some(function (x) { return x[0] === sh; })) sh = "tail";
+  document.documentElement.setAttribute("data-shape", sh);
+  localStorage.setItem("shape", sh);
+}
+function openThemeSheet() {
+  const box = $("sheetBox");
+  box.innerHTML = "";
+  const curT = document.documentElement.getAttribute("data-theme");
+  const curS = document.documentElement.getAttribute("data-shape");
+  function title(t) {
+    const d = document.createElement("div");
+    d.className = "sheetTitle";
+    d.textContent = t;
+    box.append(d);
+  }
+  title("Theme");
+  THEMES.forEach(function (t) {
+    const b = document.createElement("button");
+    b.className = "item" + (t[0] === curT ? " sel" : "");
+    b.textContent = t[1] + (t[0] === curT ? "  ✓" : "");
+    b.onclick = function () { applyTheme(t[0]); openThemeSheet(); };
+    box.append(b);
+  });
+  title("Bubble shape");
+  const row = document.createElement("div");
+  row.className = "row2";
+  SHAPES.forEach(function (sh) {
+    const b = document.createElement("button");
+    b.className = "item" + (sh[0] === curS ? " sel" : "");
+    b.textContent = sh[1];
+    b.onclick = function () { applyShape(sh[0]); openThemeSheet(); };
+    row.append(b);
+  });
+  box.append(row);
+  $("sheet").style.display = "flex";
+}
+$("themeBtn").onclick = openThemeSheet;
 applyTheme(localStorage.getItem("theme") || "dark");
+applyShape(localStorage.getItem("shape") || "tail");
 
 /* ---------- search ---------- */
 $("listSearch").oninput = function () { listQuery = this.value.trim(); renderList(); };
