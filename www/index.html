@@ -100,6 +100,17 @@
   [data-theme="cyber"] #title { text-shadow:0 0 8px #00f0ff; }
   [data-theme="cyber"] #actionBtn, [data-theme="cyber"] #send, [data-theme="cyber"] .overlay button:not(.grey) { box-shadow:0 0 12px #00f0ff88; }
   [data-theme="cyber"] #text:focus, [data-theme="cyber"] #listSearch:focus { outline:1px solid #00f0ff; box-shadow:0 0 8px #00f0ff88; }
+  .filebox { display:flex; align-items:center; gap:10px; background:rgba(127,127,127,.22); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:pointer; min-width:180px; }
+  .filebox .fi { font-size:28px; }
+  .filebox .fn { font-size:14px; font-weight:bold; word-break:break-all; }
+  .filebox .fs { font-size:11px; opacity:.8; }
+  #pdfView { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:65; }
+  #pdfTop { display:flex; align-items:center; gap:8px; padding:10px; background:var(--panel); }
+  #pdfTop button { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:12px; padding:6px 10px; font-size:14px; }
+  #pdfTitle { flex:1; font-weight:bold; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #pdfPages { flex:1; overflow:auto; padding:8px; background:#555; }
+  #pdfPages canvas { display:block; margin:0 auto 8px; background:#fff; }
+  #pdfPages .empty { color:#eee; }
 </style>
 </head>
 <body>
@@ -138,7 +149,13 @@
     <button id="send">Send</button>
     <div id="recBar"><span class="dot"></span><span id="recTime">0:00</span><button id="recCancel">✕ Cancel</button></div>
     <input type="file" id="file" accept="image/*" style="display:none">
+    <input type="file" id="docFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip,.odt,.ods,.odp" style="display:none">
   </div>
+</div>
+
+<div id="pdfView">
+  <div id="pdfTop"><button id="pdfClose">✕</button><span id="pdfTitle"></span><button id="pdfSave">💾 Save</button></div>
+  <div id="pdfPages"></div>
 </div>
 
 <div id="gifPick">
@@ -842,6 +859,7 @@ function dayLabel(d) {
 function previewOf(m) {
   if (m.text) return m.text.slice(0, 80);
   if (m.audio) return "🎤 Voice message";
+  if (m.file) return "📄 " + m.file.name;
   if (m.gif) return "GIF";
   if (m.image) return "📷 Photo";
   return "";
@@ -951,6 +969,24 @@ function drawMessages() {
       a.src = m.audio;
       div.append(a);
     }
+    if (m.file) {
+      const fx = document.createElement("div");
+      fx.className = "filebox";
+      const fi = document.createElement("span");
+      fi.className = "fi";
+      fi.textContent = fileIcon(m.file.name);
+      const info = document.createElement("div");
+      const fn = document.createElement("div");
+      fn.className = "fn";
+      fn.textContent = m.file.name;
+      const fsz = document.createElement("div");
+      fsz.className = "fs";
+      fsz.textContent = fmtSize(m.file.size) + " · tap to open";
+      info.append(fn, fsz);
+      fx.append(fi, info);
+      fx.onclick = function (e) { e.stopPropagation(); openFile(m.file); };
+      div.append(fx);
+    }
     const mt = document.createElement("div");
     mt.className = "meta";
     mt.textContent = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -997,7 +1033,7 @@ async function sendMessage(text, image, extra) {
   if (!me) return;
   extra = extra || {};
   const chat = currentChat;
-  let preview = text || (extra.audio ? "🎤 Voice message" : extra.gif ? "GIF" : "📷 Photo");
+  let preview = text || (extra.audio ? "🎤 Voice message" : extra.gif ? "GIF" : extra.file ? "📄 " + extra.file.name : "📷 Photo");
   preview = preview.slice(0, 60);
   const data = { uid: myUid, time: fb.serverTimestamp() };
   const upd = { lastTime: fb.serverTimestamp(), lastUid: myUid, lastName: me.name };
@@ -1006,6 +1042,7 @@ async function sendMessage(text, image, extra) {
     const payload = { name: me.name, text: text || "" };
     if (image) payload.image = image;
     if (extra.gif) payload.gif = extra.gif;
+    if (extra.file) payload.file = extra.file;
     if (extra.audio) { payload.audio = extra.audio; payload.audioSecs = extra.audioSecs || 0; }
     if (replyTo) payload.replyTo = replyTo;
     if (JSON.stringify(payload).length > 700 * 1024) throw new Error("That message is too big to send.");
@@ -1062,7 +1099,7 @@ function shrink(file) {
     img.src = url;
   });
 }
-$("attach").onclick = function () { $("file").click(); };
+$("attach").onclick = function () { openAttachSheet(); };
 $("file").onchange = async function (e) {
   const f = e.target.files[0];
   e.target.value = "";
@@ -1402,7 +1439,15 @@ function openMenu(id) {
   if (m.uid === myUid) {
     item("🗑 Delete", function () {
       if (confirm("Delete this message?")) {
-        fb.deleteDoc(fb.doc(fb.db, "chats", currentChat.id, "messages", id))
+        const cid = currentChat.id;
+        fb.deleteDoc(fb.doc(fb.db, "chats", cid, "messages", id))
+          .then(function () {
+            if (m.file) {
+              for (let i = 0; i < m.file.chunks; i++) {
+                fb.deleteDoc(fb.doc(fb.db, "chats", cid, "files", m.file.id + "_" + i)).catch(function () { /* ignore */ });
+              }
+            }
+          })
           .catch(function (err) { say("Delete failed: " + err.message); });
       }
     });
@@ -1487,6 +1532,171 @@ $("text").addEventListener("input", function () {
   u["typing." + myUid] = fb.serverTimestamp();
   fb.updateDoc(fb.doc(fb.db, "chats", currentChat.id), u).catch(function () { /* ignore */ });
 });
+
+/* ---------- files and PDFs ---------- */
+const MAX_FILE = 5 * 1024 * 1024, CHUNK = 512 * 1024;
+const FILE_EXT = ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "txt", "csv", "zip", "odt", "ods", "odp"];
+const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+let pdfBlob = null, pdfMeta = null;
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return Math.round(n / 1024) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+function fileIcon(name) {
+  const e = (name.split(".").pop() || "").toLowerCase();
+  if (e === "pdf") return "📕";
+  if (e === "doc" || e === "docx" || e === "odt") return "📘";
+  if (e === "xls" || e === "xlsx" || e === "csv" || e === "ods") return "📗";
+  if (e === "ppt" || e === "pptx" || e === "odp") return "📙";
+  if (e === "zip") return "🗜️";
+  return "📄";
+}
+function safeName(n) { return String(n || "file").replace(/[^\w.\- ()]/g, "_").slice(0, 80); }
+async function aesEncBytes(key, bytes, aad) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: enc.encode(aad) }, key, bytes);
+  return { iv: b64(iv), ct: b64(ct) };
+}
+async function aesDecBytes(key, e, aad) {
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(e.iv), additionalData: enc.encode(aad) }, key, unb64(e.ct));
+}
+function openAttachSheet() {
+  if (!currentChat) return;
+  const box = $("sheetBox");
+  box.innerHTML = "";
+  function item(label, fn) {
+    const b = document.createElement("button");
+    b.className = "item";
+    b.textContent = label;
+    b.onclick = function () { hideMenu(); fn(); };
+    box.append(b);
+  }
+  item("🖼 Photo or GIF", function () { $("file").click(); });
+  item("📄 File or PDF (max 5 MB)", function () { $("docFile").click(); });
+  $("sheet").style.display = "flex";
+}
+async function sendFile(f) {
+  if (!currentChat) return;
+  const chat = currentChat;
+  const ext = (f.name.split(".").pop() || "").toLowerCase();
+  if (FILE_EXT.indexOf(ext) === -1) throw new Error("This file type is not allowed.");
+  if (!f.size) throw new Error("That file is empty.");
+  if (f.size > MAX_FILE) throw new Error("File is too big (max 5 MB).");
+  const key = await chatKey(chat);
+  if (!key) throw new Error("Files can only be sent in encrypted chats.");
+  const fid = Array.from(crypto.getRandomValues(new Uint8Array(10))).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+  const buf = new Uint8Array(await f.arrayBuffer());
+  const n = Math.ceil(buf.length / CHUNK);
+  for (let i = 0; i < n; i++) {
+    say("Uploading file " + (i + 1) + "/" + n + "...");
+    const e = await aesEncBytes(key, buf.subarray(i * CHUNK, (i + 1) * CHUNK), chat.id + "|" + fid + "|" + i);
+    await fb.setDoc(fb.doc(fb.db, "chats", chat.id, "files", fid + "_" + i), { uid: myUid, fid: fid, i: i, iv: e.iv, ct: e.ct });
+  }
+  const caption = $("text").value.trim();
+  await sendMessage(caption, "", { file: { id: fid, name: safeName(f.name), size: f.size, type: f.type || "", chunks: n } });
+  $("text").value = "";
+}
+$("docFile").onchange = async function (e) {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try { await sendFile(f); say(""); }
+  catch (err) { say("File failed: " + err.message); }
+};
+async function fetchFile(meta) {
+  const chat = currentChat;
+  const key = await chatKey(chat);
+  if (!key) throw new Error("Cannot unlock this file.");
+  const parts = [];
+  for (let i = 0; i < meta.chunks; i++) {
+    say("Downloading " + (i + 1) + "/" + meta.chunks + "...");
+    const snap = await fb.getDoc(fb.doc(fb.db, "chats", chat.id, "files", meta.id + "_" + i));
+    if (!snap.exists()) throw new Error("The file is missing. It may have been deleted.");
+    parts.push(new Uint8Array(await aesDecBytes(key, snap.data(), chat.id + "|" + meta.id + "|" + i)));
+  }
+  return new Blob(parts, { type: meta.type || "application/octet-stream" });
+}
+async function saveFile(meta, blob) {
+  const P = window.Capacitor && window.Capacitor.Plugins;
+  const name = safeName(meta.name);
+  if (P && P.Filesystem && P.Share) {
+    const data = (await readAsDataURL(blob)).split(",")[1];
+    const r = await P.Filesystem.writeFile({ path: name, data: data, directory: "CACHE" });
+    await P.Share.share({ title: name, url: r.uri, dialogTitle: "Open or save" });
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function loadPdfJs() {
+  return new Promise(function (resolve, reject) {
+    if (window.pdfjsLib) { resolve(window.pdfjsLib); return; }
+    const sc = document.createElement("script");
+    sc.src = PDFJS + "pdf.min.js";
+    sc.onload = function () {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
+      resolve(window.pdfjsLib);
+    };
+    sc.onerror = function () { reject(new Error("could not load the PDF viewer")); };
+    document.head.append(sc);
+  });
+}
+async function showPdf(meta, blob) {
+  pdfBlob = blob; pdfMeta = meta;
+  $("pdfTitle").textContent = meta.name;
+  const pages = $("pdfPages");
+  pages.innerHTML = '<div class="empty">Loading...</div>';
+  $("pdfView").style.display = "flex";
+  try {
+    const lib = await loadPdfJs();
+    const data = new Uint8Array(await blob.arrayBuffer());
+    const pdf = await lib.getDocument({ data: data, isEvalSupported: false }).promise;
+    pages.innerHTML = "";
+    const w = Math.max(200, pages.clientWidth - 16);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const n = Math.min(pdf.numPages, 60);
+    for (let i = 1; i <= n; i++) {
+      const page = await pdf.getPage(i);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: (w / v1.width) * dpr });
+      const cv = document.createElement("canvas");
+      cv.width = vp.width; cv.height = vp.height;
+      cv.style.width = w + "px"; cv.style.height = (vp.height / dpr) + "px";
+      pages.append(cv);
+      await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+    }
+    if (pdf.numPages > n) {
+      const note = document.createElement("div");
+      note.className = "empty";
+      note.textContent = "Showing the first " + n + " pages. Tap Save to see the rest.";
+      pages.append(note);
+    }
+  } catch (e) {
+    pages.innerHTML = "";
+    const m = document.createElement("div");
+    m.className = "empty";
+    m.textContent = "Could not show this PDF here (" + e.message + "). Tap Save to open it in another app.";
+    pages.append(m);
+  }
+}
+$("pdfClose").onclick = function () { $("pdfView").style.display = "none"; $("pdfPages").innerHTML = ""; pdfBlob = null; };
+$("pdfSave").onclick = async function () {
+  if (!pdfBlob) return;
+  try { await saveFile(pdfMeta, pdfBlob); } catch (e) { say("Save failed: " + e.message); }
+};
+async function openFile(meta) {
+  try {
+    const blob = await fetchFile(meta);
+    say("");
+    if (/\.pdf$/i.test(meta.name) || meta.type === "application/pdf") await showPdf(meta, blob);
+    else await saveFile(meta, blob);
+  } catch (e) { say("File error: " + e.message); }
+}
 
 /* ---------- start ---------- */
 if (lockCfg) showLock("unlock");
